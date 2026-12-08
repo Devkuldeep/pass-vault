@@ -16,12 +16,14 @@ export async function startEnvironment() {
   const notABackup = path.join(scratch, 'not-a-backup.json');
   writeFileSync(notABackup, '{"hello":"world"}\n');
 
-  const server = createVaultServer();
+  // The sync file stays inside the scratch folder, never in the real home directory.
+  const syncFile = path.join(scratch, 'sync', 'vault.json');
+  const server = createVaultServer({ syncFile });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    scratch, shots, downloads, notABackup, origin,
+    scratch, shots, downloads, notABackup, origin, syncFile,
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

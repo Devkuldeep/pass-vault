@@ -54,8 +54,11 @@ export function base64ToBytes(value) {
   return bytes;
 }
 
-/** Derive a non-extractable AES-256-GCM key from the master password. */
-export async function deriveKey(password, salt, iterations) {
+/**
+ * Derive an AES-256-GCM key from the master password. The key is non-extractable unless
+ * `extractable` is set, which only the browser extension does (see extension/README.md).
+ */
+export async function deriveKey(password, salt, iterations, { extractable = false } = {}) {
   if (typeof password !== 'string' || password.length === 0) {
     throw new VaultError('BAD_PASSWORD', 'A master password is required.');
   }
@@ -67,7 +70,7 @@ export async function deriveKey(password, salt, iterations) {
     { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
     material,
     { name: 'AES-GCM', length: 256 },
-    false,
+    extractable,
     ['encrypt', 'decrypt'],
   );
 }
@@ -152,10 +155,32 @@ export async function createVault(password, data, { iterations = DEFAULT_ITERATI
   return { session, envelope: await seal(session, data) };
 }
 
+/** True when an envelope was encrypted with the same salt and work factor as this session's key. */
+export function sameKdf(session, envelope) {
+  const a = session?.kdf;
+  const b = envelope?.kdf;
+  return Boolean(a && b && a.name === b.name && a.hash === b.hash && a.iterations === b.iterations && a.salt === b.salt);
+}
+
 /** Decrypt an envelope. Throws VaultError('BAD_PASSWORD') for a wrong password or tampered file. */
-export async function unlockVault(envelope, password) {
+export async function unlockVault(envelope, password, { extractable = false } = {}) {
   const env = parseEnvelope(envelope);
-  const key = await deriveKey(password, base64ToBytes(env.kdf.salt), env.kdf.iterations);
+  const key = await deriveKey(password, base64ToBytes(env.kdf.salt), env.kdf.iterations, { extractable });
+  return { data: await decrypt(env, key), session: { key, kdf: env.kdf } };
+}
+
+/**
+ * Decrypt an envelope with an already unlocked session (used by sync, where the master
+ * password is no longer in memory). Throws VaultError('BAD_PASSWORD') when the envelope
+ * was made with another key.
+ */
+export async function openWithSession(session, envelope) {
+  const env = parseEnvelope(envelope);
+  if (!sameKdf(session, env)) throw new VaultError('BAD_PASSWORD', 'This file was encrypted with a different key.');
+  return decrypt(env, session.key);
+}
+
+async function decrypt(env, key) {
   let plaintext;
   try {
     plaintext = await subtle.decrypt(
@@ -172,5 +197,5 @@ export async function unlockVault(envelope, password) {
   } catch {
     throw new VaultError('CORRUPT', 'The vault decrypted but its contents are unreadable.');
   }
-  return { data, session: { key, kdf: env.kdf } };
+  return data;
 }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   createVault,
   unlockVault,
+  openWithSession,
+  sameKdf,
   seal,
   parseEnvelope,
   bytesToBase64,
@@ -149,4 +151,30 @@ test('base64 helpers round trip large buffers', () => {
   assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
   assert.deepEqual(base64ToBytes(bytesToBase64(second)), second);
   assert.equal(bytesToBase64(new Uint8Array(0)), '');
+});
+
+test('a session can open envelopes sealed with its own key, and no others', async () => {
+  const fast = { iterations: MIN_ITERATIONS };
+  const mine = await createVault('correct horse battery staple', { n: 1 }, fast);
+  const later = await seal(mine.session, { n: 2 });
+  assert.equal(sameKdf(mine.session, later), true);
+  assert.deepEqual(await openWithSession(mine.session, later), { n: 2 });
+
+  // Same password but a separately created vault: different salt, so a different key.
+  const other = await createVault('correct horse battery staple', { n: 3 }, fast);
+  assert.equal(sameKdf(mine.session, other.envelope), false);
+  await assert.rejects(openWithSession(mine.session, other.envelope), (err) => err instanceof VaultError && err.code === 'BAD_PASSWORD');
+
+  // Claiming our salt does not help: the key is still different.
+  const forged = { ...other.envelope, kdf: { ...mine.session.kdf } };
+  await assert.rejects(openWithSession(mine.session, forged), (err) => err.code === 'BAD_PASSWORD');
+  assert.equal(sameKdf(null, later), false);
+});
+
+test('vault keys cannot be exported unless explicitly requested', async () => {
+  const { session, envelope } = await createVault('correct horse battery staple', {}, { iterations: MIN_ITERATIONS });
+  assert.equal(session.key.extractable, false);
+  await assert.rejects(crypto.subtle.exportKey('raw', session.key));
+  assert.equal((await unlockVault(envelope, 'correct horse battery staple')).session.key.extractable, false);
+  assert.equal((await unlockVault(envelope, 'correct horse battery staple', { extractable: true })).session.key.extractable, true);
 });

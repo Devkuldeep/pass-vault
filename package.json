@@ -10,6 +10,8 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:e2e": "node test/e2e/flow.e2e.mjs && node test/e2e/protections.e2e.mjs"
+    "test:e2e": "node test/e2e/flow.e2e.mjs && node test/e2e/protections.e2e.mjs && node test/e2e/sync.e2e.mjs && node test/e2e/extension.e2e.mjs",
+    "test:firefox": "node test/e2e/firefox.e2e.mjs",
+    "build:extension": "node scripts/sync-extension.mjs"
   }
 }

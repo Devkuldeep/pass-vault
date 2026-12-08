@@ -2,24 +2,34 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { createVaultServer, resolvePublicPath } from '../server.mjs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createVaultServer, resolvePublicPath, defaultSyncFile } from '../server.mjs';
+import { createVault } from '../js/crypto.js';
 
 let server;
 let port;
+// The sync file lives in a throwaway folder, never in the real home directory.
+const scratch = mkdtempSync(path.join(os.tmpdir(), 'pass-vault-server-'));
+const syncFile = path.join(scratch, 'nested', 'vault.json');
 
 before(async () => {
-  server = createVaultServer();
+  server = createVaultServer({ syncFile });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = server.address().port;
 });
 
-after(() => new Promise((resolve) => server.close(resolve)));
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 /** Raw request so the Host header and un-normalised paths can be controlled. */
-function request(path, { method = 'GET', host } = {}) {
+function request(path, { method = 'GET', host, headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: '127.0.0.1', port, path, method, headers: { Host: host ?? `127.0.0.1:${port}` } },
+      { host: '127.0.0.1', port, path, method, headers: { Host: host ?? `127.0.0.1:${port}`, ...headers } },
       (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
@@ -27,7 +37,7 @@ function request(path, { method = 'GET', host } = {}) {
       },
     );
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -38,7 +48,7 @@ test('serves the app shell with strict security headers', async () => {
   assert.match(res.body, /<title>Pass Vault<\/title>/);
 
   const csp = res.headers['content-security-policy'];
-  for (const directive of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'none'", "form-action 'none'", "frame-ancestors 'none'", "base-uri 'none'"]) {
+  for (const directive of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'", "form-action 'none'", "frame-ancestors 'none'", "base-uri 'none'"]) {
     assert.ok(csp.includes(directive), `CSP is missing ${directive}`);
   }
   assert.ok(!csp.includes('unsafe-inline') && !csp.includes('unsafe-eval'));
@@ -153,4 +163,129 @@ test('the meta CSP in index.html matches the header policy', async () => {
   // frame-ancestors is ignored in <meta>, so it only lives in the header.
   const headerPolicy = headers['content-security-policy'].split('; ').filter((d) => !d.startsWith('frame-ancestors'));
   assert.deepEqual(meta.split('; ').sort(), headerPolicy.sort());
+});
+
+/* ------------------------------------------------------------ sync file API */
+
+const writeHeaders = (extra = {}) => ({
+  Origin: `http://127.0.0.1:${port}`,
+  'Content-Type': 'application/json',
+  'X-Pass-Vault': '1',
+  ...extra,
+});
+
+let envelopeA;
+let envelopeB;
+let etagA;
+
+test('the sync file API starts empty', async () => {
+  ({ envelope: envelopeA } = await createVault('a test master password', { entries: [] }, { iterations: 100_000 }));
+  ({ envelope: envelopeB } = await createVault('a test master password', { entries: [1] }, { iterations: 100_000 }));
+  const res = await request('/api/vault');
+  assert.equal(res.status, 204, 'an absent sync file is not an error');
+  assert.equal(res.body, '');
+  const info = JSON.parse((await request('/api/info')).body);
+  assert.equal(info.exists, false);
+  assert.equal(typeof info.syncFile, 'string');
+  assert.equal((await request('/api/nope')).status, 404);
+});
+
+test('writes are refused unless they come from the app page itself', async () => {
+  const body = JSON.stringify(envelopeA);
+  const create = { 'If-None-Match': '*' };
+  const cases = [
+    ['no origin', { 'Content-Type': 'application/json', 'X-Pass-Vault': '1', ...create }, 403],
+    ['another site', writeHeaders({ Origin: 'https://evil.example', ...create }), 403],
+    ['another local port', writeHeaders({ Origin: 'http://127.0.0.1:1', ...create }), 403],
+    ['null origin', writeHeaders({ Origin: 'null', ...create }), 403],
+    ['no custom header', { Origin: `http://127.0.0.1:${port}`, 'Content-Type': 'application/json', ...create }, 403],
+    ['cross site fetch metadata', writeHeaders({ 'Sec-Fetch-Site': 'cross-site', ...create }), 403],
+    ['form content type', writeHeaders({ 'Content-Type': 'text/plain', ...create }), 415],
+    ['no precondition', writeHeaders(), 428],
+  ];
+  for (const [name, headers, status] of cases) {
+    assert.equal((await request('/api/vault', { method: 'PUT', headers, body })).status, status, name);
+  }
+  for (const method of ['POST', 'DELETE', 'PATCH']) {
+    assert.equal((await request('/api/vault', { method, headers: writeHeaders(create), body })).status, 405, method);
+  }
+  assert.equal((await request('/api/vault', { method: 'PUT', host: 'evil.example', headers: writeHeaders(create), body })).status, 403);
+  assert.equal(existsSync(syncFile), false, 'nothing was written');
+});
+
+test('only a well formed encrypted envelope can be written', async () => {
+  const headers = writeHeaders({ 'If-None-Match': '*' });
+  for (const body of ['', 'not json', '{"hello":"world"}', JSON.stringify({ ...envelopeA, version: 2 }), JSON.stringify({ entries: [{ password: 'plain' }] })]) {
+    assert.equal((await request('/api/vault', { method: 'PUT', headers, body })).status, 400, body.slice(0, 20));
+  }
+  assert.equal(existsSync(syncFile), false);
+});
+
+test('creates the sync file privately and serves it back', async () => {
+  const res = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-None-Match': '*' }), body: JSON.stringify({ ...envelopeA, extra: 'dropped' }) });
+  assert.equal(res.status, 200);
+  etagA = res.headers.etag;
+  assert.match(etagA, /^"[0-9a-f]{64}"$/);
+  const stored = JSON.parse(readFileSync(syncFile, 'utf8'));
+  assert.deepEqual(stored, envelopeA, 'unknown fields are not stored');
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(syncFile).mode & 0o077, 0, 'the file is readable by its owner only');
+    assert.equal(statSync(path.dirname(syncFile)).mode & 0o077, 0, 'the folder is private');
+  }
+
+  const read = await request('/api/vault');
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.etag, etagA);
+  assert.match(read.headers['content-type'], /^application\/json/);
+  assert.equal(read.headers['cross-origin-resource-policy'], 'same-origin');
+  assert.equal(read.headers['access-control-allow-origin'], undefined, 'no CORS access for other sites');
+  assert.deepEqual(JSON.parse(read.body), envelopeA);
+
+  assert.equal((await request('/api/vault', { headers: { 'If-None-Match': etagA } })).status, 304);
+  assert.equal(JSON.parse((await request('/api/info')).body).exists, true);
+});
+
+test('a write must name the version it replaces', async () => {
+  const body = JSON.stringify(envelopeB);
+  const again = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-None-Match': '*' }), body });
+  assert.equal(again.status, 412, 'create only fails when a file exists');
+  assert.equal(again.headers.etag, etagA);
+  assert.equal((await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': '"stale"' }), body })).status, 412);
+  assert.deepEqual(JSON.parse(readFileSync(syncFile, 'utf8')), envelopeA);
+
+  const ok = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': etagA }), body });
+  assert.equal(ok.status, 200);
+  assert.notEqual(ok.headers.etag, etagA);
+  assert.deepEqual(JSON.parse(readFileSync(syncFile, 'utf8')), envelopeB);
+  assert.deepEqual(JSON.parse(readFileSync(`${syncFile}.bak`, 'utf8')), envelopeA, 'the previous copy is kept');
+
+  // Two writers racing on the same version: exactly one wins.
+  const race = await Promise.all(
+    [envelopeA, envelopeA].map((envelope) =>
+      request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': ok.headers.etag }), body: JSON.stringify(envelope) }),
+    ),
+  );
+  assert.deepEqual(race.map((res) => res.status).sort(), [200, 412]);
+});
+
+test('a damaged sync file is reported, and can be replaced', async () => {
+  writeFileSync(syncFile, 'half a fi');
+  const read = await request('/api/vault');
+  assert.equal(read.status, 422);
+  const fixed = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': read.headers.etag }), body: JSON.stringify(envelopeA) });
+  assert.equal(fixed.status, 200);
+  assert.equal((await request('/api/vault')).status, 200);
+});
+
+test('oversized writes are refused', async () => {
+  const res = await request('/api/vault', {
+    method: 'PUT',
+    headers: writeHeaders({ 'If-None-Match': '*', 'Content-Length': String(64 * 1024 * 1024) }),
+  }).catch((err) => ({ status: err.code }));
+  assert.ok(res.status === 413 || res.status === 'ECONNRESET' || res.status === 'EPIPE', String(res.status));
+});
+
+test('the sync file location can be set with PASS_VAULT_SYNC_FILE', () => {
+  assert.equal(defaultSyncFile({ PASS_VAULT_SYNC_FILE: '/srv/sync/vault.json' }), path.resolve('/srv/sync/vault.json'));
+  assert.equal(defaultSyncFile({}), path.join(os.homedir(), '.pass-vault', 'vault.json'));
 });

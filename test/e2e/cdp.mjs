@@ -21,12 +21,16 @@ export function findChrome() {
   throw new Error('Chrome was not found. Install Chrome or Chromium, or set CHROME_BIN to its path.');
 }
 
-export async function launch({ scratch, width = 1280, height = 800 }) {
+/**
+ * @param {{ scratch: string, width?: number, height?: number, extensions?: boolean }} options
+ *   extensions: allow unpacked extensions to be loaded with browser.loadExtension().
+ */
+export async function launch({ scratch, width = 1280, height = 800, extensions = false }) {
   // A throwaway profile: the run never touches the user's real browser data.
   const profile = mkdtempSync(path.join(scratch, 'profile-'));
   const chrome = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--hide-scrollbars',
+    '--no-default-browser-check', extensions ? '--enable-unsafe-extension-debugging' : '--disable-extensions', '--disable-gpu', '--hide-scrollbars',
     `--window-size=${width},${height}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
@@ -61,8 +65,28 @@ export async function launch({ scratch, width = 1280, height = 800 }) {
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function newPage() {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  /** Attach to an existing target, such as an extension's service worker. */
+  async function attach(targetId) {
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const cmd = (method, params) => send(method, params, sessionId);
+    return {
+      cmd,
+      async evaluate(expression) {
+        const { result, exceptionDetails } = await cmd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+        if (exceptionDetails) throw new Error('evaluate failed: ' + (exceptionDetails.exception?.description ?? exceptionDetails.text));
+        return result.value;
+      },
+    };
+  }
+
+  /**
+   * @param {{ isolated?: boolean, preload?: string }} [options]
+   *   isolated: open the page in its own browser context (separate storage, like another device).
+   *   preload: script source to run in every new document before the page's own scripts.
+   */
+  async function newPage({ isolated = false, preload = '' } = {}) {
+    const browserContextId = isolated ? (await send('Target.createBrowserContext')).browserContextId : undefined;
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const problems = [];
     listeners.push((msg) => {
@@ -75,6 +99,7 @@ export async function launch({ scratch, width = 1280, height = 800 }) {
     });
     const cmd = (method, params) => send(method, params, sessionId);
     await cmd('Page.enable'); await cmd('Runtime.enable'); await cmd('Log.enable'); await cmd('DOM.enable');
+    if (preload) await cmd('Page.addScriptToEvaluateOnNewDocument', { source: preload });
 
     const page = {
       problems, cmd, targetId,
@@ -143,7 +168,14 @@ export async function launch({ scratch, width = 1280, height = 800 }) {
   }
 
   return {
-    send, newPage,
+    send, newPage, attach,
+    /** Load an unpacked extension and return its id. Needs launch({ extensions: true }). */
+    async loadExtension(dir) {
+      return (await send('Extensions.loadUnpacked', { path: dir })).id;
+    },
+    async targets() {
+      return (await send('Target.getTargets')).targetInfos;
+    },
     async close() {
       try { await send('Browser.close'); } catch {}
       chrome.kill();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="dark">
@@ -74,6 +74,12 @@
         <div class="brand-mark"><svg class="icon icon-lg" aria-hidden="true"><use href="#i-vault"/></svg></div>
         <h1 id="setup-title" class="heading-4 gradient-text">Create your vault</h1>
         <p class="body-6 muted">Choose a master password. It encrypts every login before anything is saved in this browser, and it never leaves this device.</p>
+
+        <div id="setup-sync" class="notice notice-action caption-2" data-tone="ok" hidden>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-arrows-clockwise"/></svg>
+          <span>A synced vault is already on this computer.</span>
+          <button type="button" class="btn btn-secondary button-sm" data-action="join-sync">Unlock it here</button>
+        </div>
 
         <form id="setup-form" class="stack" novalidate autocomplete="off">
           <div class="field">
@@ -322,6 +328,29 @@
             <button type="button" class="btn btn-secondary button-sm" data-action="export-backup"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-download-simple"/></svg>Export encrypted backup</button>
             <button type="button" class="btn btn-secondary button-sm" data-action="import-backup"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-upload-simple"/></svg>Import from backup</button>
           </div>
+          <div class="setting-row">
+            <p class="setting-text"><span class="title-4">Import from another password manager</span><span class="caption-5 muted">Reads a CSV export from Chrome, Edge, Firefox, Safari, Bitwarden, 1Password, LastPass, KeePass or Dashlane. That file is not encrypted, so delete it after the import.</span></p>
+            <button type="button" class="btn btn-secondary button-sm" data-action="import-csv">Choose CSV</button>
+          </div>
+        </section>
+
+        <section class="setting-group" aria-labelledby="set-sync-title">
+          <h3 id="set-sync-title" class="caption-3 group-title">Sync and browser extension</h3>
+          <div class="setting-row">
+            <label for="set-sync" class="setting-text"><span class="title-4">Keep an encrypted sync file</span><span class="caption-5 muted">Saves an encrypted copy of this vault to a file on this computer and merges changes from it. Share that file's folder between your devices with a file sync tool. The Pass Vault browser extension reads the same file.</span></label>
+            <input id="set-sync" name="syncEnabled" class="switch" type="checkbox" role="switch">
+          </div>
+          <div id="sync-panel" class="stack-sm" hidden>
+            <div id="sync-status" class="notice caption-2" role="status"></div>
+            <dl class="about">
+              <div><dt class="caption-4 muted">Sync file</dt><dd id="sync-file" class="body-6 mono"></dd></div>
+            </dl>
+            <div class="button-row">
+              <button type="button" class="btn btn-secondary button-sm" data-action="sync-now"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-arrows-clockwise"/></svg>Sync now</button>
+              <button type="button" id="sync-unlock" class="btn btn-primary button-sm" data-action="sync-password" hidden>Enter sync file password</button>
+              <button type="button" id="sync-overwrite" class="btn btn-danger button-sm" data-action="sync-overwrite" hidden>Overwrite sync file</button>
+            </div>
+          </div>
         </section>
 
         <section class="setting-group" aria-labelledby="set-master-title">
@@ -434,6 +463,7 @@
   </dialog>
 
   <input id="file-input" type="file" accept=".json,application/json" hidden>
+  <input id="csv-input" type="file" accept=".csv,text/csv" hidden>
   <div id="toasts" class="toasts" popover="manual" aria-live="polite"></div>
 </body>
 </html>

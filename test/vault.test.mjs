@@ -227,3 +227,115 @@ test('mergeEntries adds new logins and keeps the newer copy of shared ones', () 
   assert.deepEqual([older.added, older.updated, older.skipped], [0, 0, 1]);
   assert.equal(older.entries[0].title, 'Shared (newer)');
 });
+
+/* ---------------------------------------------------------- deletions and sync */
+
+const T2 = '2026-03-01T00:00:00.000Z';
+const T3 = '2026-04-01T00:00:00.000Z';
+const vault = (entries = [], deleted = []) => ({ ...V.createVaultData(T0), entries, deleted });
+const ids = (list) => list.map((item) => item.id).sort();
+
+test('deleting a login leaves a tombstone', () => {
+  const a = entry();
+  const data = vault([a]);
+  assert.equal(V.deleteEntry(data, a.id, T1), true);
+  assert.deepEqual(data.entries, []);
+  assert.deepEqual(data.deleted, [{ id: a.id, deletedAt: T1 }]);
+  assert.equal(V.deleteEntry(data, a.id, T2), false, 'deleting twice changes nothing');
+  assert.deepEqual(data.deleted, [{ id: a.id, deletedAt: T1 }]);
+});
+
+test('tombstones are cleaned, deduplicated and capped', () => {
+  const clean = V.sanitizeTombstones([
+    { id: 'aaaaaaaa', deletedAt: T0 },
+    { id: 'aaaaaaaa', deletedAt: T2 },
+    { id: 'bad id!', deletedAt: T1 },
+    { id: 'bbbbbbbb', deletedAt: 'not a date' },
+    null,
+    'x',
+  ]);
+  assert.deepEqual(clean, [{ id: 'aaaaaaaa', deletedAt: T2 }]);
+  assert.deepEqual(V.sanitizeTombstones('nope'), []);
+  const many = Array.from({ length: V.MAX_TOMBSTONES + 5 }, (_, i) => ({ id: `id-${String(i).padStart(8, '0')}`, deletedAt: new Date(Date.parse(T0) + i * 1000).toISOString() }));
+  const capped = V.sanitizeTombstones(many);
+  assert.equal(capped.length, V.MAX_TOMBSTONES);
+  assert.equal(capped[0].id, many.at(-1).id, 'the newest are kept');
+});
+
+test('migrateData keeps tombstones and defaults sync to off', () => {
+  const a = entry();
+  const data = V.migrateData({ entries: [a], deleted: [{ id: a.id, deletedAt: T1 }, { id: 'cccccccc', deletedAt: T1 }], settings: { syncEnabled: 'yes' } });
+  assert.deepEqual(data.deleted, [{ id: 'cccccccc', deletedAt: T1 }], 'a present login beats its own tombstone');
+  assert.equal(data.settings.syncEnabled, false);
+  assert.deepEqual(V.migrateData({}).deleted, []);
+  assert.equal(V.migrateData({ settings: { syncEnabled: true } }).settings.syncEnabled, true);
+});
+
+test('mergeVaults takes the newest copy of each login from either side', () => {
+  const shared = entry({ title: 'Shared' });
+  const mineOnly = entry({ title: 'Mine' });
+  const theirsOnly = entry({ title: 'Theirs' });
+  const newerThere = { ...shared, password: 'changed there', updatedAt: T2 };
+  const result = V.mergeVaults(vault([shared, mineOnly]), vault([newerThere, theirsOnly]));
+  assert.deepEqual(ids(result.entries), ids([shared, mineOnly, theirsOnly]));
+  assert.equal(result.entries.find((e) => e.id === shared.id).password, 'changed there');
+  assert.deepEqual([result.added, result.updated, result.removed], [1, 1, 0]);
+  assert.equal(result.localChanged, true);
+  assert.equal(result.remoteChanged, true, 'the other side lacks the login that only exists here');
+});
+
+test('mergeVaults settles: merging the result again changes nothing', () => {
+  const a = entry({ title: 'A' });
+  const b = entry({ title: 'B' });
+  const first = V.mergeVaults(vault([a]), vault([b], [{ id: 'dddddddd', deletedAt: T1 }]));
+  const merged = vault(first.entries, first.deleted);
+  const second = V.mergeVaults(merged, merged);
+  assert.equal(second.localChanged, false);
+  assert.equal(second.remoteChanged, false);
+  assert.deepEqual([second.added, second.updated, second.removed], [0, 0, 0]);
+  const same = V.mergeVaults(vault([a]), vault([{ ...a }]));
+  assert.equal(same.localChanged || same.remoteChanged, false, 'identical vaults need no writes');
+});
+
+test('mergeVaults carries deletions across devices', () => {
+  const a = entry({ title: 'A' });
+  const b = entry({ title: 'B' });
+  // Deleted on the other device after our last change.
+  const gone = V.mergeVaults(vault([a, b]), vault([b], [{ id: a.id, deletedAt: T1 }]));
+  assert.deepEqual(ids(gone.entries), [b.id]);
+  assert.deepEqual(gone.deleted, [{ id: a.id, deletedAt: T1 }]);
+  assert.equal(gone.removed, 1);
+  assert.equal(gone.localChanged, true);
+  assert.equal(gone.remoteChanged, false);
+
+  // Deleted here: the other side still has it and must be rewritten.
+  const push = V.mergeVaults(vault([b], [{ id: a.id, deletedAt: T1 }]), vault([a, b]));
+  assert.deepEqual(ids(push.entries), [b.id]);
+  assert.equal(push.localChanged, false);
+  assert.equal(push.remoteChanged, true);
+});
+
+test('mergeVaults keeps a login that was edited after it was deleted elsewhere', () => {
+  const a = entry({ title: 'A' });
+  const edited = { ...a, notes: 'still needed', updatedAt: T3 };
+  const result = V.mergeVaults(vault([edited]), vault([], [{ id: a.id, deletedAt: T2 }]));
+  assert.deepEqual(ids(result.entries), [a.id]);
+  assert.deepEqual(result.deleted, [], 'the outdated tombstone is dropped');
+  assert.equal(result.localChanged, false);
+  assert.equal(result.remoteChanged, true);
+});
+
+test('mergeVaults does not touch settings and tolerates vaults without tombstones', () => {
+  const a = entry();
+  const result = V.mergeVaults({ entries: [a] }, { entries: [] });
+  assert.deepEqual(ids(result.entries), [a.id]);
+  assert.equal('settings' in result, false);
+});
+
+test('reviveEntries brings back a deleted login that was imported again', () => {
+  const a = entry();
+  const data = vault([a], [{ id: a.id, deletedAt: T2 }, { id: 'eeeeeeee', deletedAt: T2 }]);
+  assert.equal(V.reviveEntries(data, T3), 1);
+  assert.deepEqual(data.deleted, [{ id: 'eeeeeeee', deletedAt: T2 }]);
+  assert.equal(a.updatedAt, T3, 'newer than the deletion, so sync keeps it');
+});

@@ -1,7 +1,9 @@
 // UI controller. Owns the unlocked session and wires the DOM to the vault model.
 
 import { $, $$, h, icon, setIcon, srOnly } from './dom.js';
-import { createVault, unlockVault, seal, parseEnvelope, isSupported, VaultError, DEFAULT_ITERATIONS } from './crypto.js';
+import { createVault, unlockVault, openWithSession, sameKdf, seal, parseEnvelope, isSupported, VaultError, DEFAULT_ITERATIONS } from './crypto.js';
+import { entriesFromCsv, withoutDuplicates } from './csv.js';
+import * as remote from './sync.js';
 import { generatePassword, estimateStrength, generatorEntropy, normalizeGeneratorOptions } from './generator.js';
 import * as V from './vault.js';
 import * as store from './storage.js';
@@ -32,6 +34,7 @@ const state = {
   generated: '',
   generatorForEntry: false,
   pendingBackup: null,
+  joinEnvelope: null,
   fileMode: 'merge',
   lastActivity: Date.now(),
 };
@@ -247,6 +250,8 @@ function persist() {
     // Prefer the live session: the master password may have changed while this waited.
     const envelope = await seal(state.session ?? session, state.data ?? data);
     await store.saveEnvelope(envelope);
+    sync.dirty = true;
+    if (syncOn()) scheduleSync();
     return true;
   }).catch((err) => {
     console.error(err);
@@ -270,6 +275,232 @@ async function commit(message, focusSelector) {
   const saved = await persist();
   if (saved && message) toast(message, 'success');
   return saved;
+}
+
+/* --------------------------------------------------------------------- sync */
+
+// Optional: mirror the encrypted vault to a file through the local server, and merge
+// changes other devices wrote to that file. Only ciphertext is sent.
+const sync = {
+  status: 'off', // off | idle | needs-password | error
+  message: '',
+  lastAt: null,
+  etag: null, // version of the sync file this browser last read or wrote
+  dirty: true, // this browser has changes the sync file may not have
+  timer: null,
+  queued: 0,
+  pending: null, // { envelope, etag }: a sync file that needs its own master password
+  previous: null, // the session replaced by a master password change, until the file is rewritten
+  file: '',
+};
+
+const syncOn = () => Boolean(state.session && state.data?.settings.syncEnabled);
+
+function resetSync() {
+  clearTimeout(sync.timer);
+  Object.assign(sync, { status: 'off', message: '', lastAt: null, etag: null, dirty: true, timer: null, pending: null, previous: null });
+}
+
+function setSyncStatus(status, message = '') {
+  const changed = sync.status !== status || sync.message !== message;
+  const wasWorking = sync.status === 'idle' || sync.status === 'off';
+  sync.status = status;
+  sync.message = message;
+  if (!state.session) return;
+  renderSyncStatus();
+  if (changed && !state.selectedId) renderDetail();
+  // Say so once when sync stops working, wherever the user is in the app.
+  if (wasWorking && status === 'needs-password') toast('Sync is paused. Open Settings to enter the sync file password.', 'error');
+  else if (wasWorking && status === 'error') toast(`Sync is not working. ${message}`, 'error');
+}
+
+function scheduleSync(delay = 1200) {
+  clearTimeout(sync.timer);
+  sync.timer = setTimeout(syncNow, delay);
+}
+
+/** Queue a sync behind any pending saves. Resolves true when the file and this browser agree. */
+function syncNow({ overwrite = false } = {}) {
+  clearTimeout(sync.timer);
+  sync.timer = null;
+  if (!syncOn()) return Promise.resolve(false);
+  sync.queued++;
+  return enqueue(() => runSync(overwrite))
+    .catch((err) => {
+      if (!(err instanceof remote.SyncError)) console.error(err);
+      sync.dirty = true;
+      setSyncStatus('error', err instanceof remote.SyncError ? err.message : 'Sync failed in this browser. Your logins are still saved here.');
+      return false;
+    })
+    .finally(() => {
+      sync.queued--;
+    });
+}
+
+async function runSync(overwrite) {
+  const session = state.session;
+  const alive = () => state.session === session && syncOn();
+  if (!alive()) return false;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await remote.fetchRemote(sync.dirty || overwrite ? null : sync.etag);
+    if (!alive()) return false;
+    let etag = found.etag ?? null;
+    let rewrite = true;
+
+    if (found.status === 'unchanged') {
+      rewrite = false;
+      etag = sync.etag;
+    } else if (found.status === 'ok' && !overwrite) {
+      let envelope = null;
+      try {
+        envelope = parseEnvelope(found.envelope);
+      } catch (err) {
+        if (err instanceof VaultError && err.code === 'UNSUPPORTED') {
+          setSyncStatus('error', `${err.message} Update Pass Vault on this device to sync.`);
+          return false;
+        }
+        // Not a vault at all: replaced below with this browser's copy (the server keeps a .bak).
+      }
+      if (envelope) {
+        const opener = sameKdf(session, envelope) ? session : sync.previous && sameKdf(sync.previous, envelope) ? sync.previous : null;
+        let data = null;
+        let readable = Boolean(opener);
+        if (opener) {
+          try {
+            data = await openWithSession(opener, envelope);
+          } catch (err) {
+            readable = err instanceof VaultError && err.code === 'CORRUPT';
+          }
+          if (!alive()) return false;
+        }
+        if (!readable) {
+          sync.pending = { envelope, etag };
+          setSyncStatus('needs-password');
+          return false;
+        }
+        if (data) {
+          sync.dirty = false;
+          const merged = V.mergeVaults(state.data, V.migrateData(data));
+          if (merged.localChanged) {
+            state.data.entries = merged.entries;
+            state.data.deleted = merged.deleted;
+            await store.saveEnvelope(await seal(session, state.data));
+            if (!alive()) return false;
+            applyRemoteChanges(merged);
+          }
+          rewrite = merged.remoteChanged || opener !== session;
+        }
+      }
+    }
+
+    if (rewrite) {
+      sync.dirty = false;
+      const pushed = await remote.pushRemote(await seal(session, state.data), etag);
+      if (!alive()) return false;
+      if (!pushed.ok) {
+        sync.dirty = true;
+        continue; // another device wrote first: read again and merge
+      }
+      etag = pushed.etag;
+    }
+    sync.etag = etag;
+    sync.previous = null;
+    sync.pending = null;
+    sync.lastAt = Date.now();
+    setSyncStatus('idle');
+    return true;
+  }
+  throw new remote.SyncError('SERVER', 'The sync file kept changing while this browser was saving. It will try again shortly.');
+}
+
+/** Show logins that arrived from another device. */
+function applyRemoteChanges(merged) {
+  state.audit = V.auditEntries(state.data.entries);
+  renderVault();
+  const parts = [];
+  if (merged.added) parts.push(`added ${plural(merged.added, 'login')}`);
+  if (merged.updated) parts.push(`updated ${plural(merged.updated, 'login')}`);
+  if (merged.removed) parts.push(`removed ${plural(merged.removed, 'login')}`);
+  if (parts.length) toast(`Sync ${parts.join(', ')}.`, 'info');
+}
+
+function syncSummary() {
+  if (sync.status === 'needs-password') {
+    return { tone: 'warn', icon: 'warning', text: 'The sync file is locked with a different master password. Syncing is paused until you enter it.' };
+  }
+  if (sync.status === 'error') return { tone: 'warn', icon: 'warning', text: sync.message };
+  if (!sync.lastAt) return { tone: 'ok', icon: 'arrows-clockwise', text: 'Waiting for the first sync.' };
+  return { tone: 'ok', icon: 'check-circle', text: `In sync with the sync file. Last checked ${relativeTime(new Date(sync.lastAt).toISOString())}.` };
+}
+
+function renderSyncStatus() {
+  const on = syncOn();
+  $('#sync-panel').hidden = !on;
+  if (!on) return;
+  const summary = syncSummary();
+  const el = $('#sync-status');
+  el.dataset.tone = summary.tone;
+  el.replaceChildren(icon(summary.icon, 'icon icon-sm'), h('span', null, summary.text));
+  $('#sync-file').textContent = sync.file || 'Looking it up';
+  const paused = sync.status === 'needs-password';
+  $('#sync-unlock').hidden = !paused;
+  $('#sync-overwrite').hidden = !paused;
+}
+
+async function loadSyncInfo() {
+  try {
+    sync.file = (await remote.fetchInfo()).syncFile;
+  } catch {
+    sync.file = '';
+  }
+  if (state.session && $('#dlg-settings').open) renderSyncStatus();
+}
+
+async function syncFromButton(button) {
+  setBusy(button, true, 'Syncing');
+  sync.dirty = true; // a manual sync always reads the whole file again
+  const ok = await syncNow();
+  setBusy(button, false);
+  button.prepend(icon('arrows-clockwise', 'icon icon-sm'));
+  if (ok) toast('This browser and the sync file match.', 'success');
+}
+
+function openSyncPassword() {
+  if (!sync.pending) return;
+  openFilePassword({ envelope: sync.pending.envelope, fileName: 'the sync file', mode: 'sync' });
+}
+
+async function overwriteSyncFile() {
+  const confirmed = await confirmDialog({
+    title: 'Overwrite the sync file?',
+    message:
+      'The sync file will be replaced with the vault in this browser, encrypted with this browser\'s master password. Logins that exist only in the sync file will be lost. Other devices will ask for this master password at their next sync.',
+    confirmLabel: 'Overwrite sync file',
+    danger: true,
+  });
+  if (!confirmed || !state.session) return;
+  if (await syncNow({ overwrite: true })) toast('Sync file replaced with the vault from this browser.', 'success');
+}
+
+/** On the setup screen: offer to open a sync file that is already on this computer. */
+async function checkSyncFile() {
+  const notice = $('#setup-sync');
+  notice.hidden = true;
+  state.joinEnvelope = null;
+  try {
+    const found = await remote.fetchRemote();
+    if (found.status !== 'ok') return;
+    state.joinEnvelope = parseEnvelope(found.envelope);
+  } catch {
+    return; // no server answer or not a readable vault: plain setup
+  }
+  if (document.body.dataset.screen === 'setup') notice.hidden = false;
+}
+
+function joinSync() {
+  if (!state.joinEnvelope) return;
+  openFilePassword({ envelope: state.joinEnvelope, fileName: 'the sync file', mode: 'join' });
 }
 
 /* ------------------------------------------------------------------ screens */
@@ -298,6 +529,7 @@ function showSetup() {
   resetVisibility(form);
   renderStrength($('#setup-strength'), '');
   $('#setup-password').focus();
+  checkSyncFile();
 }
 
 function showUnlock(reason = '') {
@@ -313,9 +545,12 @@ function showUnlock(reason = '') {
   $('#unlock-password').focus();
 }
 
-function enterVault(session, data) {
+function enterVault(session, data, { previous = null } = {}) {
+  resetSync();
+  sync.previous = previous;
   state.session = session;
   state.data = data;
+  state.joinEnvelope = null;
   state.audit = V.auditEntries(data.entries);
   state.selectedId = null;
   state.renderedDetailId = undefined;
@@ -329,6 +564,10 @@ function enterVault(session, data) {
   if (wide.matches) $('#search').focus();
   // Only one tab holds the decrypted vault at a time.
   channel?.postMessage({ type: 'unlocked', tab: TAB_ID });
+  if (data.settings.syncEnabled) {
+    sync.status = 'idle';
+    syncNow();
+  }
 }
 
 /** Drop every reference to decrypted data and the key, and clear rendered secrets. */
@@ -344,6 +583,8 @@ function wipeSession() {
   state.editingId = null;
   state.generated = '';
   state.pendingBackup = null;
+  state.joinEnvelope = null;
+  resetSync();
   for (const form of $$('form')) form.reset();
   $('#entry-list').replaceChildren();
   $('#list-empty').replaceChildren();
@@ -412,14 +653,16 @@ async function onUnlockSubmit(event) {
     if (!envelope) return showSetup();
     let { data, session } = await unlockVault(envelope, password);
     data = V.migrateData(data);
+    let previous = null;
     if (session.kdf.iterations < DEFAULT_ITERATIONS) {
       // Older vaults are upgraded to the current work factor on unlock.
       const upgraded = await createVault(password, data);
       await enqueue(() => store.saveEnvelope(upgraded.envelope));
+      previous = session; // lets sync read a file that still uses the old key
       session = upgraded.session;
     }
     form.reset();
-    enterVault(session, data);
+    enterVault(session, data, { previous });
   } catch (err) {
     if (err instanceof VaultError && err.code === 'BAD_PASSWORD') {
       setError('unlock-password', 'That password did not unlock this vault. Check caps lock and try again.');
@@ -521,6 +764,7 @@ function emptyState() {
     return composeEmpty('vault', 'Your vault is empty', 'Add the logins you use most. Each one is encrypted before it is saved.', [
       h('button', { type: 'button', class: 'btn btn-primary button-sm', 'data-action': 'new-entry' }, icon('plus', 'icon icon-sm'), 'Add a login'),
       h('button', { type: 'button', class: 'btn btn-secondary button-sm', 'data-action': 'import-backup' }, icon('upload-simple', 'icon icon-sm'), 'Import a backup'),
+      h('button', { type: 'button', class: 'btn btn-secondary button-sm', 'data-action': 'import-csv' }, 'Import a CSV'),
     ]);
   }
   if (state.query) {
@@ -688,6 +932,15 @@ function overviewView() {
     ? healthItem(backupStale ? 'warn' : 'ok', backupStale ? 'warning' : 'check-circle', `Last backup ${relativeTime(lastBackup)}.`, backupStale ? exportButton : null)
     : healthItem('warn', 'warning', 'No backup yet. Clearing browser data would delete this vault.', exportButton);
 
+  const fixSync = () => h('button', { type: 'button', class: 'btn btn-secondary button-sm', 'data-action': 'open-settings' }, 'Open settings');
+  const syncItem = !settings.syncEnabled
+    ? null
+    : sync.status === 'needs-password'
+      ? healthItem('warn', 'warning', 'Sync is paused. The sync file needs its master password.', fixSync())
+      : sync.status === 'error'
+        ? healthItem('warn', 'warning', `Sync is not working. ${sync.message}`, fixSync())
+        : healthItem('ok', 'arrows-clockwise', 'Sync is on. An encrypted copy is kept in the sync file on this computer.');
+
   if (entries.length === 0) {
     return h(
       'div',
@@ -696,7 +949,13 @@ function overviewView() {
         'div',
         { class: 'overview-head' },
         h('h2', { class: 'heading-6' }, 'How Pass Vault keeps logins safe'),
-        h('p', { class: 'body-6 muted' }, 'Everything stays in this browser. There is no account and no server copy.'),
+        h(
+          'p',
+          { class: 'body-6 muted' },
+          settings.syncEnabled
+            ? 'Everything is encrypted in this browser. There is no account, and the sync file only ever holds ciphertext.'
+            : 'Everything stays in this browser. There is no account and no server copy.',
+        ),
       ),
       h(
         'ul',
@@ -705,6 +964,7 @@ function overviewView() {
         healthItem('ok', 'clock', `The vault locks itself after ${plural(settings.autoLockMinutes, 'minute')} without activity.`),
         healthItem('ok', 'copy', `Copied passwords are cleared from the clipboard after ${settings.clipboardSeconds} seconds.`),
         backupItem,
+        syncItem,
       ),
     );
   }
@@ -732,6 +992,7 @@ function overviewView() {
         ? healthItem('warn', 'repeat', `${plural(counts.reused, 'login')} share a password with another login.`, review('reused'))
         : healthItem('ok', 'shield-check', 'No password is used twice.'),
       backupItem,
+      syncItem,
     ),
   );
 }
@@ -973,7 +1234,10 @@ function openSettings() {
   $('#set-autolock').value = String(settings.autoLockMinutes);
   $('#set-lockhide').checked = settings.lockOnHide;
   $('#set-clipboard').value = String(settings.clipboardSeconds);
+  $('#set-sync').checked = settings.syncEnabled;
   $('#settings-origin').textContent = location.origin;
+  renderSyncStatus();
+  loadSyncInfo();
   renderBackupStatus();
   renderCryptoInfo();
   $('#dlg-settings').showModal();
@@ -981,14 +1245,25 @@ function openSettings() {
 
 function onSettingsChange() {
   if (!state.session) return;
+  const wasSyncing = state.data.settings.syncEnabled;
   state.data.settings = V.sanitizeSettings({
     ...state.data.settings,
     autoLockMinutes: Number($('#set-autolock').value),
     lockOnHide: $('#set-lockhide').checked,
     clipboardSeconds: Number($('#set-clipboard').value),
+    syncEnabled: $('#set-sync').checked,
   });
   state.lastActivity = Date.now();
-  persist();
+  if (state.data.settings.syncEnabled !== wasSyncing) {
+    const previous = sync.previous;
+    resetSync();
+    if (state.data.settings.syncEnabled) {
+      sync.previous = previous;
+      sync.status = 'idle';
+    }
+    renderSyncStatus();
+  }
+  persist(); // also starts a sync when it is turned on
   if (!state.selectedId) renderDetail();
 }
 
@@ -1036,14 +1311,39 @@ async function onFileChosen(event) {
       'error',
     );
   }
-  state.pendingBackup = { envelope, fileName: file.name, mode: state.fileMode };
-  const restore = state.fileMode === 'restore';
+  openFilePassword({ envelope, fileName: file.name, mode: state.fileMode });
+}
+
+const FILE_PASSWORD_COPY = {
+  merge: { title: 'Import from backup', submit: 'Import logins', label: 'Backup password' },
+  restore: { title: 'Restore from backup', submit: 'Restore vault', label: 'Backup password' },
+  join: {
+    title: 'Unlock the synced vault',
+    submit: 'Unlock vault',
+    label: 'Master password',
+    description: 'Enter the master password of the synced vault. This browser will keep its own encrypted copy and stay in sync with the file.',
+  },
+  sync: {
+    title: 'Sync file password',
+    submit: 'Use this password',
+    label: 'Sync file master password',
+    description:
+      'The sync file is encrypted with a different master password than this browser. That happens when the password was changed on another device, or when the two vaults were created separately. Enter the sync file\'s master password to merge it. This browser will use that password from then on.',
+  },
+};
+
+/** Ask for the password of an encrypted file (backup or sync file) before using it. */
+function openFilePassword(pending) {
+  state.pendingBackup = pending;
+  const copy = FILE_PASSWORD_COPY[pending.mode];
   const form = $('#backup-form');
   form.reset();
   clearErrors(form);
-  $('#backup-title').textContent = restore ? 'Restore from backup' : 'Import from backup';
-  $('#backup-description').textContent = `Enter the master password that was in use when ${file.name} was exported.`;
-  $('#backup-submit').textContent = restore ? 'Restore vault' : 'Import logins';
+  $('#backup-title').textContent = copy.title;
+  $('#backup-description').textContent =
+    copy.description ?? `Enter the master password that was in use when ${pending.fileName} was exported.`;
+  $('label[for="backup-password"]').textContent = copy.label;
+  $('#backup-submit').textContent = copy.submit;
   $('#dlg-backup').showModal();
   $('#backup-password').focus();
 }
@@ -1055,7 +1355,7 @@ async function onBackupSubmit(event) {
   const input = $('#backup-password');
   const password = input.value;
   if (!password) {
-    setError('backup-password', 'Enter the password for this backup.');
+    setError('backup-password', 'Enter the password for this file.');
     return input.focus();
   }
 
@@ -1066,7 +1366,7 @@ async function onBackupSubmit(event) {
     opened = await unlockVault(pending.envelope, password);
   } catch (err) {
     setBusy(button, false);
-    setError('backup-password', err.code === 'BAD_PASSWORD' ? 'That password did not open this backup.' : err.message);
+    setError('backup-password', err.code === 'BAD_PASSWORD' ? `That password did not open ${pending.mode === 'sync' || pending.mode === 'join' ? 'the sync file' : 'this backup'}.` : err.message);
     return input.select();
   }
   setBusy(button, false);
@@ -1077,6 +1377,7 @@ async function onBackupSubmit(event) {
     if (!state.session) return;
     const result = V.mergeEntries(state.data.entries, data.entries);
     state.data.entries = result.entries;
+    V.reviveEntries(state.data); // a login deleted earlier and imported again is wanted back
     const parts = [];
     if (result.added) parts.push(`added ${plural(result.added, 'login')}`);
     if (result.updated) parts.push(`updated ${plural(result.updated, 'login')}`);
@@ -1087,7 +1388,37 @@ async function onBackupSubmit(event) {
     return;
   }
 
-  // Restore: replace whatever is stored in this browser.
+  if (pending.mode === 'sync') {
+    // Merge the sync file in, then switch this browser to the sync file's key so every
+    // device ends up on the same one.
+    if (!state.session) return;
+    try {
+      await enqueue(async () => {
+        if (!state.session) return;
+        const merged = V.mergeVaults(state.data, data);
+        state.data.entries = merged.entries;
+        state.data.deleted = merged.deleted;
+        state.session = opened.session;
+        await store.saveEnvelope(await seal(opened.session, state.data));
+        sync.pending = null;
+        sync.previous = null;
+        sync.dirty = true;
+        if (merged.localChanged) applyRemoteChanges(merged);
+      });
+    } catch (err) {
+      console.error(err);
+      return toast('Could not save the merged vault in this browser. Nothing was changed in the sync file.', 'error');
+    }
+    if (!state.session) return;
+    if ($('#dlg-settings').open) renderCryptoInfo();
+    toast('Merged the sync file. This browser now uses its master password.', 'success');
+    await syncNow();
+    return;
+  }
+
+  // Restore or join: replace whatever is stored in this browser.
+  const joining = pending.mode === 'join';
+  if (joining) data.settings.syncEnabled = true;
   try {
     if (await store.loadEnvelope()) {
       const confirmed = await confirmDialog({
@@ -1100,7 +1431,7 @@ async function onBackupSubmit(event) {
     }
     let session = opened.session;
     let envelope;
-    if (session.kdf.iterations < DEFAULT_ITERATIONS) {
+    if (session.kdf.iterations < DEFAULT_ITERATIONS && !joining) {
       ({ session, envelope } = await createVault(password, data));
     } else {
       envelope = await seal(session, data);
@@ -1109,11 +1440,59 @@ async function onBackupSubmit(event) {
     store.requestPersistence();
     channel?.postMessage({ type: 'replaced', tab: TAB_ID });
     enterVault(session, data);
-    toast(`Restored ${plural(data.entries.length, 'login')} from ${pending.fileName}.`, 'success');
+    toast(
+      joining
+        ? `Unlocked the synced vault with ${plural(data.entries.length, 'login')}. Changes now sync through the file.`
+        : `Restored ${plural(data.entries.length, 'login')} from ${pending.fileName}.`,
+      'success',
+    );
   } catch (err) {
     console.error(err);
     toast('Could not save the restored vault in this browser. Check that site data is allowed.', 'error');
   }
+}
+
+async function onCsvChosen(event) {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !state.session) return;
+  if (file.size > 10 * 1024 * 1024) return toast('That file is over 10 MB, which is too large for a password export.', 'error');
+  let parsed;
+  try {
+    parsed = entriesFromCsv(await file.text());
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  if (!state.session) return;
+  const { fresh, duplicates } = withoutDuplicates(state.data.entries, parsed.entries);
+  if (fresh.length === 0) {
+    return toast(
+      duplicates ? `Nothing new in ${file.name}. Every login in it is already in your vault.` : `No logins could be read from ${file.name}.`,
+      'info',
+    );
+  }
+  const left = [];
+  if (duplicates) left.push(`${plural(duplicates, 'row')} already in your vault`);
+  if (parsed.skipped) left.push(`${plural(parsed.skipped, 'row')} without login details`);
+  const confirmed = await confirmDialog({
+    title: `Import ${plural(fresh.length, 'login')}?`,
+    message: `${file.name} has ${plural(fresh.length, 'login')} to add.${left.length ? ` Leaving out ${left.join(' and ')}.` : ''} The CSV file is not encrypted, so delete it once the import is done.`,
+    confirmLabel: 'Import logins',
+  });
+  if (!confirmed || !state.session) return;
+  const now = new Date().toISOString();
+  for (const value of fresh) state.data.entries.push(V.createEntry(value, now));
+  state.query = '';
+  $('#search').value = '';
+  state.filter = 'all';
+  await commit(`Imported ${plural(fresh.length, 'login')} from ${file.name}. Delete that file now, it is not encrypted.`);
+}
+
+function chooseCsvFile() {
+  const input = $('#csv-input');
+  input.value = '';
+  input.click();
 }
 
 function openChangePassword() {
@@ -1148,8 +1527,12 @@ async function onChangePasswordSubmit(event) {
       if (!state.data) throw new Error('The vault was locked before the password could be changed.');
       const fresh = await createVault(next, state.data);
       await store.saveEnvelope(fresh.envelope);
+      // Sync needs the old key once more, to read a file other devices wrote before the change.
+      if (state.data.settings.syncEnabled) sync.previous ??= state.session;
       state.session = fresh.session;
+      sync.dirty = true;
     });
+    if (syncOn()) syncNow();
     $('#dlg-password').close();
     if ($('#dlg-settings').open) renderCryptoInfo();
     toast('Master password changed. Backups you exported earlier still open with the old password.', 'success');
@@ -1179,7 +1562,7 @@ async function eraseVault(fromUnlock) {
         }
       : {
           title: 'Erase this vault?',
-          message: 'Every login stored in this browser will be deleted. Backup files you exported are not affected.',
+          message: `Every login stored in this browser will be deleted. Backup files you exported${state.data?.settings.syncEnabled ? ' and the sync file' : ''} are not affected.`,
           confirmLabel: 'Erase vault',
           danger: true,
           typeToConfirm: 'erase',
@@ -1269,6 +1652,7 @@ const VAULT_ACTIONS = new Set([
   'new-entry', 'open-generator', 'open-generator-for-entry', 'open-settings', 'set-filter', 'select-entry', 'back',
   'toggle-favorite', 'edit-entry', 'delete-entry', 'reveal-password', 'copy-field', 'quick-generate', 'gen-use',
   'export-backup', 'import-backup', 'change-password', 'erase-vault', 'clear-search',
+  'import-csv', 'sync-now', 'sync-password', 'sync-overwrite',
 ]);
 
 const actions = {
@@ -1294,6 +1678,11 @@ const actions = {
   'gen-use': useGenerated,
   'export-backup': exportBackup,
   'import-backup': () => chooseBackupFile('merge'),
+  'import-csv': chooseCsvFile,
+  'join-sync': joinSync,
+  'sync-now': syncFromButton,
+  'sync-password': openSyncPassword,
+  'sync-overwrite': overwriteSyncFile,
   'change-password': openChangePassword,
   'erase-vault': () => eraseVault(false),
   'close-dialog': (button) => button.closest('dialog')?.close(),
@@ -1380,6 +1769,7 @@ function bindEvents() {
   });
   $('#entry-list').addEventListener('keydown', onListKeydown);
   $('#file-input').addEventListener('change', onFileChosen);
+  $('#csv-input').addEventListener('change', onCsvChosen);
   for (const dialog of $$('dialog')) bindDialog(dialog);
 
   // Auto lock: any interaction counts as activity.
@@ -1390,6 +1780,10 @@ function bindEvents() {
     window.addEventListener(type, touch, { capture: true, passive: true });
   }
   setInterval(checkIdle, 5000);
+  // Pick up changes other devices wrote to the sync file. An unchanged file costs one tiny request.
+  setInterval(() => {
+    if (syncOn() && !document.hidden && !sync.queued) syncNow();
+  }, 20_000);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (state.session && state.data.settings.lockOnHide) lock('Locked because the tab was hidden.');
@@ -1399,6 +1793,7 @@ function bindEvents() {
   });
   window.addEventListener('focus', () => {
     checkIdle();
+    if (syncOn() && !sync.queued) syncNow();
     if (clip.pending && !clip.timer) clearClipboard();
   });
   window.addEventListener('pagehide', () => {
