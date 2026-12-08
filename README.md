@@ -2,6 +2,8 @@
 
 Secure local credential management. Pass Vault stores your logins in your own browser, encrypted with a master password. There is no account and no cloud service. Nothing leaves your computer unless you choose to share the encrypted sync file yourself.
 
+Website: https://devkuldeep.github.io/pass-vault/
+
 ## Quick start
 
 Requires Node.js 22 or newer. There is nothing to install.
@@ -160,7 +162,8 @@ js/storage.js     IndexedDB persistence of the encrypted envelope
 js/dom.js         DOM helpers
 js/app.js         UI controller
 extension/        Browser extension for Chrome and Firefox
-scripts/          Copies shared files into the extension
+docs/             The website, published with GitHub Pages (static files, no app code)
+scripts/          Copies shared files into the extension and the website, renders the website's images
 assets/           Favicon, fonts, license files
 test/             Unit tests, plus browser tests in test/e2e/
 ```
@@ -170,7 +173,7 @@ There are no runtime or development dependencies.
 ## Tests
 
 ```sh
-npm test              # unit tests: crypto, generator, vault model, CSV, server, extension rules
+npm test              # unit tests: crypto, generator, vault model, CSV, server, extension rules, website
 npm run test:e2e      # headless Chrome: app flow, protections, sync between two devices, the real extension
 npm run test:firefox  # headless Firefox: app, sync, CSV import, extension popup and form filling
 ```

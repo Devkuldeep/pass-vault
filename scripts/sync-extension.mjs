@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Copies the files the browser extension shares with the app into extension/.
-// An extension can only load files from its own folder, so these are real copies.
+// Copies the files the browser extension and the website share with the app into extension/ and docs/.
+// An extension can only load files from its own folder, and GitHub Pages serves only docs/, so these are real copies.
 // Run with: npm run build:extension   (test/extension.test.mjs fails if a copy is stale)
 
 import { copyFileSync, mkdirSync } from 'node:fs';
@@ -15,6 +15,11 @@ export const SHARED_FILES = [
   ['assets/fonts/GeistMono-Variable.woff2', 'extension/fonts/GeistMono-Variable.woff2'],
   ['assets/fonts/OFL.txt', 'extension/fonts/OFL.txt'],
   ['assets/PHOSPHOR-LICENSE.txt', 'extension/PHOSPHOR-LICENSE.txt'],
+  ['assets/favicon.svg', 'docs/assets/favicon.svg'],
+  ['assets/fonts/Geist-Variable.woff2', 'docs/assets/fonts/Geist-Variable.woff2'],
+  ['assets/fonts/GeistMono-Variable.woff2', 'docs/assets/fonts/GeistMono-Variable.woff2'],
+  ['assets/fonts/OFL.txt', 'docs/assets/fonts/OFL.txt'],
+  ['assets/PHOSPHOR-LICENSE.txt', 'docs/assets/PHOSPHOR-LICENSE.txt'],
 ];
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
