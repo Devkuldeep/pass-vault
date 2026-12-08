@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Secure local credential management. Logins are encrypted in the browser and never leave the device.",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"

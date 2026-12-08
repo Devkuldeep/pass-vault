@@ -183,3 +183,7 @@ What is not covered: Safari has not been tested at all (it needs a Mac). In Fire
 
 - [Geist](https://vercel.com/font) typeface, SIL Open Font License 1.1 (`assets/fonts/OFL.txt`)
 - [Phosphor Icons](https://phosphoricons.com), MIT License (`assets/PHOSPHOR-LICENSE.txt`)
+
+## License
+
+Pass Vault is released under the [MIT License](LICENSE). The third party assets above keep their own licenses.
