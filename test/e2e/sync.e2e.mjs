@@ -173,6 +173,7 @@ try {
 
   console.log('\n# Master password change on one device');
   const saltBefore = fileJson().kdf.salt;
+  const fileBeforeChange = readFileSync(SYNC_FILE, 'utf8');
   await A.openSettings();
   await A.page.click('[data-action="change-password"]');
   await A.page.waitFor(`document.querySelector('#dlg-password').open`);
@@ -215,6 +216,26 @@ try {
   await B.page.waitFor(`document.body.dataset.screen === 'vault'`, 15000, 'B: unlocks with new password');
   await B.waitTitles(['Beta', 'Delta', 'Gamma'], 'still has its logins');
   check('the other device now unlocks with the new password and kept every login', true);
+
+  console.log('\n# An old copy of the sync file comes back');
+  // For example a sync tool restores a stale copy, or someone who knows the old password
+  // puts it back hoping this device will return to that password.
+  const currentSalt = fileJson().kdf.salt;
+  writeFileSync(SYNC_FILE, fileBeforeChange);
+  await A.nudge();
+  await A.waitToast('/Sync is paused/', 'paused on the old file');
+  await A.openSettings();
+  await A.page.waitFor(`/replaced/.test(document.querySelector('#sync-status').textContent)`, 5000, 'A: replaced password notice');
+  check('a file under the replaced password is recognised as old', (await A.text('#sync-unlock')) === 'Enter previous password');
+  await A.page.click('[data-action="sync-password"]');
+  await A.page.waitFor(`document.querySelector('#dlg-backup').open`);
+  check('the dialog asks for the previous password and says the current one is kept', (await A.text('#backup-title')) === 'Previous master password' && /keeps its current master password/.test(await A.text('#backup-description')));
+  await A.page.fill('#backup-password', MASTER);
+  await A.page.click('#backup-submit');
+  await A.waitToast('/rewrote it with your current master password/', 'merged old file');
+  check('the old file is merged and rewritten with the current key, which is not given up', fileJson().kdf.salt === currentSalt && (await unlockVault(fileJson(), MASTER2)).data.entries.length === 3);
+  check('the deleted login in the old copy does not come back', (await A.titles()).length === 3);
+  await A.closeDialogs();
 
   console.log('\n# A sync file from somewhere else');
   const foreign = (await createVault('a completely different vault 55', { version: 1, entries: [], deleted: [], settings: {} })).envelope;

@@ -375,7 +375,8 @@ async function runSync(overwrite) {
           if (!alive()) return false;
         }
         if (!readable) {
-          sync.pending = { envelope, etag };
+          // A file under a password this vault has replaced is merged, never adopted.
+          sync.pending = { envelope, etag, retired: state.data.retiredSalts.includes(envelope.kdf.salt) };
           setSyncStatus('needs-password');
           return false;
         }
@@ -383,8 +384,7 @@ async function runSync(overwrite) {
           sync.dirty = false;
           const merged = V.mergeVaults(state.data, V.migrateData(data));
           if (merged.localChanged) {
-            state.data.entries = merged.entries;
-            state.data.deleted = merged.deleted;
+            applyMerge(merged);
             await store.saveEnvelope(await seal(session, state.data));
             if (!alive()) return false;
             applyRemoteChanges(merged);
@@ -414,6 +414,12 @@ async function runSync(overwrite) {
   throw new remote.SyncError('SERVER', 'The sync file kept changing while this browser was saving. It will try again shortly.');
 }
 
+function applyMerge(merged) {
+  state.data.entries = merged.entries;
+  state.data.deleted = merged.deleted;
+  state.data.retiredSalts = merged.retiredSalts;
+}
+
 /** Show logins that arrived from another device. */
 function applyRemoteChanges(merged) {
   state.audit = V.auditEntries(state.data.entries);
@@ -427,7 +433,13 @@ function applyRemoteChanges(merged) {
 
 function syncSummary() {
   if (sync.status === 'needs-password') {
-    return { tone: 'warn', icon: 'warning', text: 'The sync file is locked with a different master password. Syncing is paused until you enter it.' };
+    return {
+      tone: 'warn',
+      icon: 'warning',
+      text: sync.pending?.retired
+        ? 'The sync file is still locked with a master password this vault has replaced. Syncing is paused until you merge or overwrite it.'
+        : 'The sync file is locked with a different master password. Syncing is paused until you enter it.',
+    };
   }
   if (sync.status === 'error') return { tone: 'warn', icon: 'warning', text: sync.message };
   if (!sync.lastAt) return { tone: 'ok', icon: 'arrows-clockwise', text: 'Waiting for the first sync.' };
@@ -445,6 +457,7 @@ function renderSyncStatus() {
   $('#sync-file').textContent = sync.file || 'Looking it up';
   const paused = sync.status === 'needs-password';
   $('#sync-unlock').hidden = !paused;
+  $('#sync-unlock').textContent = sync.pending?.retired ? 'Enter previous password' : 'Enter sync file password';
   $('#sync-overwrite').hidden = !paused;
 }
 
@@ -468,7 +481,7 @@ async function syncFromButton(button) {
 
 function openSyncPassword() {
   if (!sync.pending) return;
-  openFilePassword({ envelope: sync.pending.envelope, fileName: 'the sync file', mode: 'sync' });
+  openFilePassword({ envelope: sync.pending.envelope, fileName: 'the sync file', mode: sync.pending.retired ? 'sync-old' : 'sync' });
 }
 
 async function overwriteSyncFile() {
@@ -656,6 +669,7 @@ async function onUnlockSubmit(event) {
     let previous = null;
     if (session.kdf.iterations < DEFAULT_ITERATIONS) {
       // Older vaults are upgraded to the current work factor on unlock.
+      data.retiredSalts = V.withRetiredSalt(data.retiredSalts, session.kdf.salt);
       const upgraded = await createVault(password, data);
       await enqueue(() => store.saveEnvelope(upgraded.envelope));
       previous = session; // lets sync read a file that still uses the old key
@@ -1323,6 +1337,13 @@ const FILE_PASSWORD_COPY = {
     label: 'Master password',
     description: 'Enter the master password of the synced vault. This browser will keep its own encrypted copy and stay in sync with the file.',
   },
+  'sync-old': {
+    title: 'Previous master password',
+    submit: 'Merge sync file',
+    label: 'Previous master password',
+    description:
+      'The sync file is still encrypted with a master password that this vault has replaced. Enter that previous password to merge the changes in the file. This browser keeps its current master password and rewrites the file with it.',
+  },
   sync: {
     title: 'Sync file password',
     submit: 'Use this password',
@@ -1366,7 +1387,7 @@ async function onBackupSubmit(event) {
     opened = await unlockVault(pending.envelope, password);
   } catch (err) {
     setBusy(button, false);
-    setError('backup-password', err.code === 'BAD_PASSWORD' ? `That password did not open ${pending.mode === 'sync' || pending.mode === 'join' ? 'the sync file' : 'this backup'}.` : err.message);
+    setError('backup-password', err.code === 'BAD_PASSWORD' ? `That password did not open ${pending.mode === 'merge' || pending.mode === 'restore' ? 'this backup' : 'the sync file'}.` : err.message);
     return input.select();
   }
   setBusy(button, false);
@@ -1388,6 +1409,17 @@ async function onBackupSubmit(event) {
     return;
   }
 
+  if (pending.mode === 'sync-old') {
+    // The file uses a key this vault retired. Let sync read it with that old key once,
+    // merge, and rewrite the file with the current key. The current key is kept.
+    if (!state.session) return;
+    sync.previous = opened.session;
+    sync.pending = null;
+    sync.dirty = true;
+    if (await syncNow()) toast('Merged the sync file and rewrote it with your current master password.', 'success');
+    return;
+  }
+
   if (pending.mode === 'sync') {
     // Merge the sync file in, then switch this browser to the sync file's key so every
     // device ends up on the same one.
@@ -1396,8 +1428,8 @@ async function onBackupSubmit(event) {
       await enqueue(async () => {
         if (!state.session) return;
         const merged = V.mergeVaults(state.data, data);
-        state.data.entries = merged.entries;
-        state.data.deleted = merged.deleted;
+        applyMerge(merged);
+        state.data.retiredSalts = V.withRetiredSalt(state.data.retiredSalts, state.session.kdf.salt);
         state.session = opened.session;
         await store.saveEnvelope(await seal(opened.session, state.data));
         sync.pending = null;
@@ -1432,6 +1464,7 @@ async function onBackupSubmit(event) {
     let session = opened.session;
     let envelope;
     if (session.kdf.iterations < DEFAULT_ITERATIONS && !joining) {
+      data.retiredSalts = V.withRetiredSalt(data.retiredSalts, session.kdf.salt);
       ({ session, envelope } = await createVault(password, data));
     } else {
       envelope = await seal(session, data);
@@ -1525,8 +1558,11 @@ async function onChangePasswordSubmit(event) {
     await unlockVault(await store.loadEnvelope(), current); // proves the current password
     await enqueue(async () => {
       if (!state.data) throw new Error('The vault was locked before the password could be changed.');
-      const fresh = await createVault(next, state.data);
+      // The old key is recorded as retired inside the new vault, so no device adopts it again.
+      const retiredSalts = V.withRetiredSalt(state.data.retiredSalts, state.session.kdf.salt);
+      const fresh = await createVault(next, { ...state.data, retiredSalts });
       await store.saveEnvelope(fresh.envelope);
+      state.data.retiredSalts = retiredSalts;
       // Sync needs the old key once more, to read a file other devices wrote before the change.
       if (state.data.settings.syncEnabled) sync.previous ??= state.session;
       state.session = fresh.session;

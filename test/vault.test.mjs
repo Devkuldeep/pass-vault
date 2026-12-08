@@ -339,3 +339,21 @@ test('reviveEntries brings back a deleted login that was imported again', () => 
   assert.deepEqual(data.deleted, [{ id: 'eeeeeeee', deletedAt: T2 }]);
   assert.equal(a.updatedAt, T3, 'newer than the deletion, so sync keeps it');
 });
+
+test('retired key salts are cleaned, merged and passed on by sync', () => {
+  const S1 = 'AAAAAAAAAAAAAAAAAAAAAA==';
+  const S2 = 'BBBBBBBBBBBBBBBBBBBBBB==';
+  assert.deepEqual(V.sanitizeRetiredSalts([S1, S1, 'short', 7, null, S2]), [S1, S2]);
+  assert.deepEqual(V.sanitizeRetiredSalts('nope'), []);
+  assert.deepEqual(V.withRetiredSalt([S1, S2], S1), [S2, S1], 'the most recently retired is last');
+  assert.deepEqual(V.withRetiredSalt(undefined, S1), [S1]);
+  assert.equal(V.sanitizeRetiredSalts(Array.from({ length: V.MAX_RETIRED_SALTS + 3 }, (_, i) => `${String(i).padStart(22, 'A')}==`)).length, V.MAX_RETIRED_SALTS);
+  assert.deepEqual(V.migrateData({ retiredSalts: [S1, 'junk'] }).retiredSalts, [S1]);
+  assert.deepEqual(V.createVaultData().retiredSalts, []);
+
+  const merged = V.mergeVaults({ entries: [], retiredSalts: [S1] }, { entries: [], retiredSalts: [S2] });
+  assert.deepEqual([...merged.retiredSalts].sort(), [S1, S2]);
+  assert.equal(merged.localChanged && merged.remoteChanged, true, 'both sides learn the other retired key');
+  const settled = V.mergeVaults({ entries: [], retiredSalts: merged.retiredSalts }, { entries: [], retiredSalts: merged.retiredSalts });
+  assert.equal(settled.localChanged || settled.remoteChanged, false);
+});

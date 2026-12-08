@@ -8,6 +8,9 @@ export const AUTO_LOCK_CHOICES = Object.freeze([1, 5, 15, 30, 60]);
 export const CLIPBOARD_CHOICES = Object.freeze([10, 20, 30, 60]);
 // Deletions are remembered as tombstones so that sync can tell "deleted here" from "new there".
 export const MAX_TOMBSTONES = 10_000;
+// Salts of keys this vault no longer uses (after a master password change). Sync uses the
+// list to recognise a file that is still encrypted with a replaced password.
+export const MAX_RETIRED_SALTS = 100;
 export const SETTINGS_DEFAULTS = Object.freeze({
   autoLockMinutes: 5,
   lockOnHide: false,
@@ -81,8 +84,19 @@ export function sanitizeTombstones(raw) {
     .slice(0, MAX_TOMBSTONES);
 }
 
+/** Clean a list of retired key salts: 16 byte base64 strings, no repeats, newest kept. */
+export function sanitizeRetiredSalts(raw) {
+  const salts = (Array.isArray(raw) ? raw : []).filter((salt) => typeof salt === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(salt));
+  return [...new Set(salts)].slice(-MAX_RETIRED_SALTS);
+}
+
+/** Record that the key with this salt has been replaced. Returns the new list. */
+export function withRetiredSalt(list, salt) {
+  return sanitizeRetiredSalts([...(list ?? []).filter((item) => item !== salt), salt]);
+}
+
 export function createVaultData(now = new Date().toISOString()) {
-  return { version: DATA_VERSION, createdAt: now, entries: [], deleted: [], settings: sanitizeSettings({}) };
+  return { version: DATA_VERSION, createdAt: now, entries: [], deleted: [], retiredSalts: [], settings: sanitizeSettings({}) };
 }
 
 /** Bring decrypted data (possibly from an older version or a backup) into the current shape. */
@@ -103,6 +117,7 @@ export function migrateData(raw) {
     entries,
     // An entry that is present always beats a tombstone for the same id inside one vault.
     deleted: sanitizeTombstones(src.deleted).filter((stone) => !seen.has(stone.id)),
+    retiredSalts: sanitizeRetiredSalts(src.retiredSalts),
     settings: sanitizeSettings(src.settings),
   };
 }
@@ -291,16 +306,17 @@ export function mergeEntries(current, incoming) {
   return { entries: [...byId.values()], added, updated, skipped };
 }
 
-const vaultSignature = (entries, deleted) =>
+const vaultSignature = (entries, deleted, retiredSalts) =>
   JSON.stringify([
     entries.map((entry) => `${entry.id} ${entry.updatedAt}`).sort(),
     deleted.map((stone) => `${stone.id} ${stone.deletedAt}`).sort(),
+    [...retiredSalts].sort(),
   ]);
 
 /**
  * Two way merge for sync. For each login the most recent change wins, and a deletion counts
  * as a change. Settings are per device and are not merged.
- * @returns {{ entries, deleted, localChanged: boolean, remoteChanged: boolean, added: number, updated: number, removed: number }}
+ * @returns {{ entries, deleted, retiredSalts, localChanged: boolean, remoteChanged: boolean, added: number, updated: number, removed: number }}
  *   localChanged: the merge differs from `local`, so this device must save it.
  *   remoteChanged: the merge differs from `remote`, so the sync file must be rewritten.
  *   added, updated, removed: what changed on this device.
@@ -310,6 +326,9 @@ export function mergeVaults(local, remote) {
   const remoteEntries = remote.entries ?? [];
   const localDeleted = sanitizeTombstones(local.deleted);
   const remoteDeleted = sanitizeTombstones(remote.deleted);
+  const localRetired = sanitizeRetiredSalts(local.retiredSalts);
+  const remoteRetired = sanitizeRetiredSalts(remote.retiredSalts);
+  const retiredSalts = sanitizeRetiredSalts([...remoteRetired, ...localRetired]);
 
   const before = new Map(localEntries.map((entry) => [entry.id, entry]));
   const byId = new Map(before);
@@ -337,12 +356,13 @@ export function mergeVaults(local, remote) {
   }
   const removed = localEntries.filter((entry) => !byId.has(entry.id)).length;
 
-  const merged = vaultSignature(entries, deleted);
+  const merged = vaultSignature(entries, deleted, retiredSalts);
   return {
     entries,
     deleted,
-    localChanged: merged !== vaultSignature(localEntries, localDeleted),
-    remoteChanged: merged !== vaultSignature(remoteEntries, remoteDeleted),
+    retiredSalts,
+    localChanged: merged !== vaultSignature(localEntries, localDeleted, localRetired),
+    remoteChanged: merged !== vaultSignature(remoteEntries, remoteDeleted, remoteRetired),
     added,
     updated,
     removed,
