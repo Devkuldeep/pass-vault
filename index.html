@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Pass Vault keeps your logins encrypted in this browser. Nothing leaves your device.">
+  <title>Pass Vault</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body data-screen="boot">
+  <a class="skip-link button-sm" href="#main">Skip to content</a>
+
+  <!-- icons:start (Phosphor Icons, MIT) -->
+  <svg class="sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-vault" viewBox="0 0 256 256"><path d="M216,40H40A16,16,0,0,0,24,56V192a16,16,0,0,0,16,16H56v16a8,8,0,0,0,16,0V208H184v16a8,8,0,0,0,16,0V208h16a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,152H40V56H216v64H199.32a48,48,0,1,0,0,16H216v56Zm-50.16-72a16,16,0,1,0,0,16H183a32,32,0,1,1,0-16Z"/></symbol>
+    <symbol id="i-lock-simple" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></symbol>
+    <symbol id="i-lock-key" viewBox="0 0 256 256"><path d="M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 256 256"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></symbol>
+    <symbol id="i-eye-slash" viewBox="0 0 256 256"><path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z"/></symbol>
+    <symbol id="i-magnifying-glass" viewBox="0 0 256 256"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 256 256"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></symbol>
+    <symbol id="i-dice-five" viewBox="0 0 256 256"><path d="M192,32H64A32,32,0,0,0,32,64V192a32,32,0,0,0,32,32H192a32,32,0,0,0,32-32V64A32,32,0,0,0,192,32Zm16,160a16,16,0,0,1-16,16H64a16,16,0,0,1-16-16V64A16,16,0,0,1,64,48H192a16,16,0,0,1,16,16ZM104,92A12,12,0,1,1,92,80,12,12,0,0,1,104,92Zm72,0a12,12,0,1,1-12-12A12,12,0,0,1,176,92Zm-72,72a12,12,0,1,1-12-12A12,12,0,0,1,104,164Zm36-36a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm36,36a12,12,0,1,1-12-12A12,12,0,0,1,176,164Z"/></symbol>
+    <symbol id="i-gear-six" viewBox="0 0 256 256"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol>
+    <symbol id="i-arrows-clockwise" viewBox="0 0 256 256"><path d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></symbol>
+    <symbol id="i-download-simple" viewBox="0 0 256 256"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></symbol>
+    <symbol id="i-upload-simple" viewBox="0 0 256 256"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0ZM93.66,77.66,120,51.31V144a8,8,0,0,0,16,0V51.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,77.66Z"/></symbol>
+    <symbol id="i-list-bullets" viewBox="0 0 256 256"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 256 256"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></symbol>
+    <symbol id="i-shield-warning" viewBox="0 0 256 256"><path d="M120,136V96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,48a12,12,0,1,0-12-12A12,12,0,0,0,128,184ZM224,56v56c0,52.72-25.52,84.67-46.93,102.19-23.06,18.86-46,25.27-47,25.53a8,8,0,0,1-4.2,0c-1-.26-23.91-6.67-47-25.53C57.52,196.67,32,164.72,32,112V56A16,16,0,0,1,48,40H208A16,16,0,0,1,224,56Zm-16,0L48,56l0,56c0,37.3,13.82,67.51,41.07,89.81A128.25,128.25,0,0,0,128,223.62a129.3,129.3,0,0,0,39.41-22.2C194.34,179.16,208,149.07,208,112Z"/></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 256 256"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 256 256"><path d="M24,128A72.08,72.08,0,0,1,96,56H204.69L194.34,45.66a8,8,0,0,1,11.32-11.32l24,24a8,8,0,0,1,0,11.32l-24,24a8,8,0,0,1-11.32-11.32L204.69,72H96a56.06,56.06,0,0,0-56,56,8,8,0,0,1-16,0Zm200-8a8,8,0,0,0-8,8,56.06,56.06,0,0,1-56,56H51.31l10.35-10.34a8,8,0,0,0-11.32-11.32l-24,24a8,8,0,0,0,0,11.32l24,24a8,8,0,0,0,11.32-11.32L51.31,200H160a72.08,72.08,0,0,0,72-72A8,8,0,0,0,224,120Z"/></symbol>
+    <symbol id="i-caret-left" viewBox="0 0 256 256"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></symbol>
+    <symbol id="i-pencil-simple" viewBox="0 0 256 256"><path d="M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 256 256"><path d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z"/></symbol>
+    <symbol id="i-arrow-square-out" viewBox="0 0 256 256"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 256 256"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></symbol>
+    <symbol id="i-warning-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+    <symbol id="i-star-fill" viewBox="0 0 256 256"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"/></symbol>
+  </svg>
+  <!-- icons:end -->
+
+  <main id="main" tabindex="-1">
+    <!-- Boot: skeleton while modules load. The hint fades in only if loading stalls. -->
+    <section id="screen-boot" class="screen auth" aria-busy="true" aria-label="Loading">
+      <div class="auth-card skeleton-card" aria-hidden="true">
+        <span class="skeleton skeleton-mark"></span>
+        <span class="skeleton skeleton-title"></span>
+        <span class="skeleton skeleton-line"></span>
+        <span class="skeleton skeleton-line short"></span>
+        <span class="skeleton skeleton-input"></span>
+        <span class="skeleton skeleton-button"></span>
+      </div>
+      <p class="boot-hint body-6">Still loading? Start the local server with <code class="mono">npm start</code> and open <code class="mono">http://127.0.0.1:8787</code>. The app cannot run from a file opened directly.</p>
+      <p id="boot-error" class="boot-error body-6" role="alert" hidden></p>
+    </section>
+
+    <!-- Create a vault -->
+    <section id="screen-setup" class="screen auth" aria-labelledby="setup-title" hidden>
+      <div class="auth-card">
+        <div class="brand-mark"><svg class="icon icon-lg" aria-hidden="true"><use href="#i-vault"/></svg></div>
+        <h1 id="setup-title" class="heading-4 gradient-text">Create your vault</h1>
+        <p class="body-6 muted">Choose a master password. It encrypts every login before anything is saved in this browser, and it never leaves this device.</p>
+
+        <form id="setup-form" class="stack" novalidate autocomplete="off">
+          <div class="field">
+            <label for="setup-password" class="title-4">Master password</label>
+            <div class="input-group">
+              <input id="setup-password" class="input body-3" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="setup-strength setup-password-error" required>
+              <button type="button" class="icon-btn input-action" data-action="toggle-visibility" aria-controls="setup-password" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+            <div id="setup-strength" class="strength" data-score="none">
+              <div class="strength-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <span class="strength-label caption-5" data-empty="Use at least 12 characters. A few unrelated words work well.">Use at least 12 characters. A few unrelated words work well.</span>
+            </div>
+            <p id="setup-password-error" class="field-error caption-4" hidden></p>
+          </div>
+
+          <div class="field">
+            <label for="setup-confirm" class="title-4">Confirm master password</label>
+            <div class="input-group">
+              <input id="setup-confirm" class="input body-3" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="setup-confirm-error" required>
+              <button type="button" class="icon-btn input-action" data-action="toggle-visibility" aria-controls="setup-confirm" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+            <p id="setup-confirm-error" class="field-error caption-4" hidden></p>
+          </div>
+
+          <div class="field">
+            <label class="check">
+              <input id="setup-ack" type="checkbox" aria-describedby="setup-ack-error">
+              <span class="body-6">I understand that a forgotten master password cannot be reset or recovered.</span>
+            </label>
+            <p id="setup-ack-error" class="field-error caption-4" hidden></p>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block button-md">Create vault</button>
+        </form>
+
+        <div class="auth-footer caption-2">
+          <span class="muted">Have a backup file?</span>
+          <button type="button" class="link-btn caption-1" data-action="restore-backup">Restore it</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Unlock -->
+    <section id="screen-unlock" class="screen auth" aria-labelledby="unlock-title" hidden>
+      <div class="auth-card">
+        <div class="brand-mark"><svg class="icon icon-lg" aria-hidden="true"><use href="#i-lock-simple"/></svg></div>
+        <h1 id="unlock-title" class="heading-4 gradient-text">Unlock your vault</h1>
+        <p class="body-6 muted">Enter your master password to decrypt your logins on this device.</p>
+
+        <p id="unlock-notice" class="notice caption-2" role="status" hidden>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-clock"/></svg><span></span>
+        </p>
+
+        <form id="unlock-form" class="stack" novalidate autocomplete="off">
+          <div class="field">
+            <label for="unlock-password" class="title-4">Master password</label>
+            <div class="input-group">
+              <input id="unlock-password" class="input body-3" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="unlock-caps unlock-password-error" required>
+              <button type="button" class="icon-btn input-action" data-action="toggle-visibility" aria-controls="unlock-password" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+            <p id="unlock-caps" class="field-hint caption-4" hidden>Caps lock is on.</p>
+            <p id="unlock-password-error" class="field-error caption-4" hidden></p>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block button-md">Unlock</button>
+        </form>
+
+        <div class="auth-footer caption-2">
+          <button type="button" class="link-btn caption-1" data-action="restore-backup">Restore from a backup</button>
+          <span class="dot" aria-hidden="true"></span>
+          <button type="button" class="link-btn caption-1" data-action="forgot-password">Forgot your password?</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- The unlocked vault -->
+    <section id="screen-vault" class="screen app" data-view="list" aria-label="Your vault" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <svg class="icon brand-icon" aria-hidden="true"><use href="#i-vault"/></svg>
+          <span class="title-3 brand-name">Pass Vault</span>
+        </div>
+        <label class="search">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-magnifying-glass"/></svg>
+          <span class="sr-only">Search logins</span>
+          <input id="search" class="body-6" type="search" placeholder="Search logins" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <kbd class="caption-4" aria-hidden="true">/</kbd>
+        </label>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-primary button-sm" data-action="new-entry">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg><span class="hide-narrow">New login</span><span class="sr-only only-narrow">New login</span>
+          </button>
+          <button type="button" class="icon-btn" data-action="open-generator" aria-label="Password generator" title="Password generator"><svg class="icon" aria-hidden="true"><use href="#i-dice-five"/></svg></button>
+          <button type="button" class="icon-btn" data-action="open-settings" aria-label="Settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-gear-six"/></svg></button>
+          <button type="button" class="icon-btn" data-action="lock" aria-label="Lock vault" title="Lock vault"><svg class="icon" aria-hidden="true"><use href="#i-lock-simple"/></svg></button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <nav id="filters" class="filters" aria-label="Filter logins"></nav>
+
+        <section class="pane list-pane" aria-labelledby="list-title">
+          <div class="list-head">
+            <h2 id="list-title" class="title-3">All logins</h2>
+            <span id="list-count" class="caption-5 muted"></span>
+          </div>
+          <ul id="entry-list" class="entry-list" role="list"></ul>
+          <div id="list-empty" class="empty" hidden></div>
+        </section>
+
+        <section id="detail" class="pane detail-pane" aria-label="Login details"></section>
+      </div>
+    </section>
+  </main>
+
+  <!-- New or edit login -->
+  <dialog id="dlg-entry" class="dialog" aria-labelledby="entry-dialog-title">
+    <form id="entry-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="entry-dialog-title" class="heading-6">New login</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body stack">
+        <div class="field">
+          <label for="entry-title" class="title-4">Name</label>
+          <input id="entry-title" name="title" class="input body-3" type="text" placeholder="Bank, email, work laptop" autocomplete="off" spellcheck="false" aria-describedby="entry-title-error">
+          <p id="entry-title-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="entry-username" class="title-4">Username or email</label>
+          <input id="entry-username" name="username" class="input body-3" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" aria-describedby="entry-username-error">
+          <p id="entry-username-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="entry-password" class="title-4">Password</label>
+          <div class="input-group has-two">
+            <input id="entry-password" name="password" class="input mono body-3" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" aria-describedby="entry-strength entry-password-error">
+            <button type="button" class="icon-btn input-action" data-action="toggle-visibility" aria-controls="entry-password" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            <button type="button" class="icon-btn input-action" data-action="quick-generate" aria-label="Generate a password" title="Generate a password"><svg class="icon" aria-hidden="true"><use href="#i-dice-five"/></svg></button>
+          </div>
+          <div id="entry-strength" class="strength" data-score="none">
+            <div class="strength-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <span class="strength-label caption-5" data-empty="Leave empty if this login has no password.">Leave empty if this login has no password.</span>
+            <button type="button" class="link-btn caption-1" data-action="open-generator-for-entry">Generator options</button>
+          </div>
+          <p id="entry-password-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="entry-url" class="title-4">Website</label>
+          <input id="entry-url" name="url" class="input body-3" type="text" inputmode="url" placeholder="example.com" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="entry-url-error">
+          <p id="entry-url-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="entry-notes" class="title-4">Notes</label>
+          <textarea id="entry-notes" name="notes" class="input textarea body-3" rows="3" spellcheck="false" placeholder="Recovery codes, security questions, account number" aria-describedby="entry-notes-error"></textarea>
+          <p id="entry-notes-error" class="field-error caption-4" hidden></p>
+        </div>
+        <label class="check">
+          <input id="entry-favorite" name="favorite" type="checkbox">
+          <span class="body-6">Add to favorites</span>
+        </label>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-secondary button-md" data-action="close-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary button-md">Save login</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Password generator -->
+  <dialog id="dlg-generator" class="dialog" aria-labelledby="gen-title">
+    <form id="gen-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="gen-title" class="heading-6">Password generator</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body stack">
+        <div class="gen-output-wrap">
+          <output id="gen-output" class="gen-output mono body-7" aria-live="polite" aria-label="Generated password"></output>
+          <button type="button" class="icon-btn" data-action="gen-regenerate" aria-label="Generate another" title="Generate another"><svg class="icon" aria-hidden="true"><use href="#i-arrows-clockwise"/></svg></button>
+        </div>
+        <p id="gen-meta" class="caption-5 muted"></p>
+        <div class="field">
+          <div class="range-head">
+            <label for="gen-length" class="title-4">Length</label>
+            <output id="gen-length-value" for="gen-length" class="title-4 mono">20</output>
+          </div>
+          <input id="gen-length" name="length" class="range" type="range" min="8" max="64" step="1" value="20">
+        </div>
+        <fieldset class="options">
+          <legend class="title-4">Include</legend>
+          <label class="check"><input name="lower" id="gen-lower" type="checkbox" checked><span class="body-6">Lowercase letters</span></label>
+          <label class="check"><input name="upper" id="gen-upper" type="checkbox" checked><span class="body-6">Uppercase letters</span></label>
+          <label class="check"><input name="digits" id="gen-digits" type="checkbox" checked><span class="body-6">Numbers</span></label>
+          <label class="check"><input name="symbols" id="gen-symbols" type="checkbox" checked><span class="body-6">Symbols</span></label>
+          <label class="check"><input name="avoidAmbiguous" id="gen-ambiguous" type="checkbox" checked><span class="body-6">Avoid look alike characters such as I, l, 1, O and 0</span></label>
+        </fieldset>
+        <p id="gen-error" class="field-error caption-4" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-secondary button-md" data-action="gen-copy"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+        <button type="button" id="gen-use" class="btn btn-primary button-md" data-action="gen-use" hidden>Use password</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="dlg-settings" class="dialog dialog-wide" aria-labelledby="settings-title">
+    <form id="settings-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="settings-title" class="heading-6">Settings</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body settings">
+        <section class="setting-group" aria-labelledby="set-lock-title">
+          <h3 id="set-lock-title" class="caption-3 group-title">Locking</h3>
+          <div class="setting-row">
+            <label for="set-autolock" class="setting-text"><span class="title-4">Lock after inactivity</span><span class="caption-5 muted">The vault locks when you stop using it for this long.</span></label>
+            <select id="set-autolock" name="autoLockMinutes" class="select body-6">
+              <option value="1">1 minute</option>
+              <option value="5">5 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="set-lockhide" class="setting-text"><span class="title-4">Lock when this tab is hidden</span><span class="caption-5 muted">Locks as soon as you switch tabs or minimize the window.</span></label>
+            <input id="set-lockhide" name="lockOnHide" class="switch" type="checkbox" role="switch">
+          </div>
+          <div class="setting-row">
+            <label for="set-clipboard" class="setting-text"><span class="title-4">Clear copied passwords after</span><span class="caption-5 muted">Pass Vault empties the clipboard after a copied password has been there this long.</span></label>
+            <select id="set-clipboard" name="clipboardSeconds" class="select body-6">
+              <option value="10">10 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="60">60 seconds</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="setting-group" aria-labelledby="set-backup-title">
+          <h3 id="set-backup-title" class="caption-3 group-title">Backups</h3>
+          <div id="backup-status" class="notice caption-2"></div>
+          <p class="caption-5 muted">A backup is encrypted with the master password you have when you export it. Keep a copy somewhere other than this computer.</p>
+          <div class="button-row">
+            <button type="button" class="btn btn-secondary button-sm" data-action="export-backup"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-download-simple"/></svg>Export encrypted backup</button>
+            <button type="button" class="btn btn-secondary button-sm" data-action="import-backup"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-upload-simple"/></svg>Import from backup</button>
+          </div>
+        </section>
+
+        <section class="setting-group" aria-labelledby="set-master-title">
+          <h3 id="set-master-title" class="caption-3 group-title">Master password</h3>
+          <div class="setting-row">
+            <p class="setting-text"><span class="title-4">Change master password</span><span class="caption-5 muted">Encrypts the vault again with a new key. Older backups keep their old password.</span></p>
+            <button type="button" class="btn btn-secondary button-sm" data-action="change-password">Change</button>
+          </div>
+        </section>
+
+        <section class="setting-group" aria-labelledby="set-danger-title">
+          <h3 id="set-danger-title" class="caption-3 group-title">Erase</h3>
+          <div class="setting-row">
+            <p class="setting-text"><span class="title-4">Erase vault</span><span class="caption-5 muted">Deletes every login stored in this browser. Backup files are not affected.</span></p>
+            <button type="button" class="btn btn-danger button-sm" data-action="erase-vault">Erase</button>
+          </div>
+        </section>
+
+        <section class="setting-group" aria-labelledby="set-about-title">
+          <h3 id="set-about-title" class="caption-3 group-title">About this vault</h3>
+          <dl class="about">
+            <div><dt class="caption-4 muted">Stored for</dt><dd id="settings-origin" class="body-6 mono"></dd></div>
+            <div><dt class="caption-4 muted">Encryption</dt><dd id="settings-crypto" class="body-6"></dd></div>
+          </dl>
+          <p class="caption-5 muted">The browser keeps this vault for the exact address above. Opening the app on another port or hostname shows a separate, empty vault.</p>
+        </section>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Change master password -->
+  <dialog id="dlg-password" class="dialog" aria-labelledby="password-title">
+    <form id="password-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="password-title" class="heading-6">Change master password</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body stack">
+        <div class="field">
+          <label for="pw-current" class="title-4">Current master password</label>
+          <input id="pw-current" class="input body-3" type="password" autocomplete="current-password" spellcheck="false" aria-describedby="pw-current-error">
+          <p id="pw-current-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="pw-new" class="title-4">New master password</label>
+          <div class="input-group">
+            <input id="pw-new" class="input body-3" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="pw-strength pw-new-error">
+            <button type="button" class="icon-btn input-action" data-action="toggle-visibility" aria-controls="pw-new" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+          </div>
+          <div id="pw-strength" class="strength" data-score="none">
+            <div class="strength-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <span class="strength-label caption-5" data-empty="Use at least 12 characters.">Use at least 12 characters.</span>
+          </div>
+          <p id="pw-new-error" class="field-error caption-4" hidden></p>
+        </div>
+        <div class="field">
+          <label for="pw-confirm" class="title-4">Confirm new master password</label>
+          <input id="pw-confirm" class="input body-3" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="pw-confirm-error">
+          <p id="pw-confirm-error" class="field-error caption-4" hidden></p>
+        </div>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-secondary button-md" data-action="close-dialog">Cancel</button>
+        <button type="submit" class="btn btn-primary button-md">Change password</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Password prompt for a backup file -->
+  <dialog id="dlg-backup" class="dialog" aria-labelledby="backup-title">
+    <form id="backup-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="backup-title" class="heading-6">Open backup</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body stack">
+        <p id="backup-description" class="body-6 muted"></p>
+        <div class="field">
+          <label for="backup-password" class="title-4">Backup password</label>
+          <input id="backup-password" class="input body-3" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-password-error">
+          <p id="backup-password-error" class="field-error caption-4" hidden></p>
+        </div>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-secondary button-md" data-action="close-dialog">Cancel</button>
+        <button id="backup-submit" type="submit" class="btn btn-primary button-md">Import logins</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Confirmation -->
+  <dialog id="dlg-confirm" class="dialog dialog-narrow" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <form id="confirm-form" class="dialog-form" novalidate autocomplete="off">
+      <header class="dialog-head">
+        <h2 id="confirm-title" class="heading-6"></h2>
+      </header>
+      <div class="dialog-body stack">
+        <p id="confirm-message" class="body-6 muted"></p>
+        <div id="confirm-field" class="field" hidden>
+          <label id="confirm-input-label" for="confirm-input" class="title-4"></label>
+          <input id="confirm-input" class="input body-3" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="confirm-input-error">
+          <p id="confirm-input-error" class="field-error caption-4" hidden></p>
+        </div>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-secondary button-md" data-action="close-dialog">Cancel</button>
+        <button id="confirm-submit" type="submit" class="btn btn-primary button-md"></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <input id="file-input" type="file" accept=".json,application/json" hidden>
+  <div id="toasts" class="toasts" popover="manual" aria-live="polite"></div>
+</body>
+</html>

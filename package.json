@@ -1,0 +1,15 @@
+{
+  "name": "pass-vault",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Secure local credential management. Logins are encrypted in the browser and never leave the device.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:e2e": "node test/e2e/flow.e2e.mjs && node test/e2e/protections.e2e.mjs"
+  }
+}

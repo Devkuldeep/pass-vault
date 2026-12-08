@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.DS_Store
+
+# Exported vault backups are encrypted, but they do not belong in version control.
+pass-vault-backup-*.json
