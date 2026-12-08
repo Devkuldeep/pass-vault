@@ -209,7 +209,9 @@ async function copyToClipboard(text, { label, secret }) {
     clearTimeout(clip.timer);
     clip.pending = true;
     clip.timer = setTimeout(clearClipboard, seconds * 1000);
-    toast(`${label} copied. The clipboard clears in ${seconds} seconds.`, 'success');
+    // Browsers only let a page write the clipboard while it is in front, so a clear that
+    // falls due while you are elsewhere happens when you come back.
+    toast(`${label} copied. Pass Vault clears it after ${seconds} seconds, or when you return to this tab.`, 'success');
   } else {
     toast(`${label} copied.`, 'success');
   }
@@ -304,6 +306,7 @@ function resetSync() {
 function setSyncStatus(status, message = '') {
   const changed = sync.status !== status || sync.message !== message;
   const wasWorking = sync.status === 'idle' || sync.status === 'off';
+  if (wasWorking && status === 'damaged') toast('Sync is paused. The sync file is damaged or is not a Pass Vault file. Open Settings to decide what to do.', 'error');
   sync.status = status;
   sync.message = message;
   if (!state.session) return;
@@ -351,6 +354,10 @@ async function runSync(overwrite) {
     if (found.status === 'unchanged') {
       rewrite = false;
       etag = sync.etag;
+    } else if (found.status === 'damaged' && !overwrite) {
+      sync.pending = { damaged: true, etag };
+      setSyncStatus('damaged');
+      return false;
     } else if (found.status === 'ok' && !overwrite) {
       let envelope = null;
       try {
@@ -360,7 +367,9 @@ async function runSync(overwrite) {
           setSyncStatus('error', `${err.message} Update Pass Vault on this device to sync.`);
           return false;
         }
-        // Not a vault at all: replaced below with this browser's copy (the server keeps a .bak).
+        sync.pending = { damaged: true, etag };
+        setSyncStatus('damaged');
+        return false;
       }
       if (envelope) {
         const opener = sameKdf(session, envelope) ? session : sync.previous && sameKdf(sync.previous, envelope) ? sync.previous : null;
@@ -441,6 +450,13 @@ function syncSummary() {
         : 'The sync file is locked with a different master password. Syncing is paused until you enter it.',
     };
   }
+  if (sync.status === 'damaged') {
+    return {
+      tone: 'warn',
+      icon: 'warning',
+      text: 'The sync file is damaged or is not a Pass Vault file, so syncing is paused. If a sync tool is still copying it, wait and select Sync now. Otherwise overwrite it with the vault in this browser.',
+    };
+  }
   if (sync.status === 'error') return { tone: 'warn', icon: 'warning', text: sync.message };
   if (!sync.lastAt) return { tone: 'ok', icon: 'arrows-clockwise', text: 'Waiting for the first sync.' };
   return { tone: 'ok', icon: 'check-circle', text: `In sync with the sync file. Last checked ${relativeTime(new Date(sync.lastAt).toISOString())}.` };
@@ -457,8 +473,8 @@ function renderSyncStatus() {
   $('#sync-file').textContent = sync.file || 'Looking it up';
   const paused = sync.status === 'needs-password';
   $('#sync-unlock').hidden = !paused;
+  $('#sync-overwrite').hidden = !paused && sync.status !== 'damaged';
   $('#sync-unlock').textContent = sync.pending?.retired ? 'Enter previous password' : 'Enter sync file password';
-  $('#sync-overwrite').hidden = !paused;
 }
 
 async function loadSyncInfo() {
@@ -488,7 +504,7 @@ async function overwriteSyncFile() {
   const confirmed = await confirmDialog({
     title: 'Overwrite the sync file?',
     message:
-      'The sync file will be replaced with the vault in this browser, encrypted with this browser\'s master password. Logins that exist only in the sync file will be lost. Other devices will ask for this master password at their next sync.',
+      'The sync file will be replaced with the vault in this browser, encrypted with this browser\'s master password. Logins that exist only in the sync file will be lost. Other devices will ask for this master password at their next sync. The server keeps the current file as vault.json.bak if it is a Pass Vault file.',
     confirmLabel: 'Overwrite sync file',
     danger: true,
   });
@@ -605,6 +621,7 @@ function wipeSession() {
   $('#filters').replaceChildren();
   $('#gen-output').replaceChildren();
   $('#search').value = '';
+  for (const id of ['#confirm-title', '#confirm-message', '#backup-description']) $(id).textContent = '';
   clearToasts(); // a toast such as "Saved <name>" must not outlive the session
   if (clip.pending) clearClipboard();
 }
@@ -951,7 +968,9 @@ function overviewView() {
     ? null
     : sync.status === 'needs-password'
       ? healthItem('warn', 'warning', 'Sync is paused. The sync file needs its master password.', fixSync())
-      : sync.status === 'error'
+      : sync.status === 'damaged'
+        ? healthItem('warn', 'warning', 'Sync is paused. The sync file is damaged or is not a Pass Vault file.', fixSync())
+        : sync.status === 'error'
         ? healthItem('warn', 'warning', `Sync is not working. ${sync.message}`, fixSync())
         : healthItem('ok', 'arrows-clockwise', 'Sync is on. An encrypted copy is kept in the sync file on this computer.');
 
@@ -1409,6 +1428,38 @@ async function onBackupSubmit(event) {
     return;
   }
 
+  // The file's own record says it has retired this browser's key: each side has replaced
+  // the other's password. Switching to the file's key is the only way out of that loop.
+  const fileRetiredOurs = state.session && V.sanitizeRetiredSalts(opened.data?.retiredSalts).includes(state.session.kdf.salt);
+  if (pending.mode === 'sync-old' && fileRetiredOurs) pending.mode = 'sync';
+
+  if (pending.mode === 'sync' || pending.mode === 'join') {
+    if (opened.session.kdf.iterations < DEFAULT_ITERATIONS) {
+      toast(
+        `The sync file uses a weaker key setting (${opened.session.kdf.iterations.toLocaleString()} iterations) than Pass Vault allows for a vault it switches to. ${pending.mode === 'join' ? 'Create a vault here and use Overwrite sync file, or update the device that wrote it.' : 'Use Overwrite sync file instead.'}`,
+        'error',
+      );
+      return;
+    }
+  }
+
+  if (pending.mode === 'sync') {
+    const stats = V.mergeVaults(state.data ?? { entries: [] }, data);
+    const changes = [];
+    if (stats.added) changes.push(`add ${plural(stats.added, 'login')}`);
+    if (stats.updated) changes.push(`update ${plural(stats.updated, 'login')}`);
+    if (stats.removed) changes.push(`remove ${plural(stats.removed, 'login')}`);
+    const confirmed = await confirmDialog({
+      title: 'Switch to the sync file\'s master password?',
+      message:
+        `From now on this browser will unlock with the password you just entered, not its current one. ` +
+        `Merging the file will ${changes.length ? changes.join(', ') : 'change no logins'}. ` +
+        'Only continue if you changed the master password on another device. If someone else could have written the sync file, cancel and choose Overwrite sync file.',
+      confirmLabel: 'Switch password',
+    });
+    if (!confirmed) return;
+  }
+
   if (pending.mode === 'sync-old') {
     // The file uses a key this vault retired. Let sync read it with that old key once,
     // merge, and rewrite the file with the current key. The current key is kept.
@@ -1501,13 +1552,18 @@ async function onCsvChosen(event) {
   const { fresh, duplicates } = withoutDuplicates(state.data.entries, parsed.entries);
   if (fresh.length === 0) {
     return toast(
-      duplicates ? `Nothing new in ${file.name}. Every login in it is already in your vault.` : `No logins could be read from ${file.name}.`,
+      duplicates
+        ? `Nothing new in ${file.name}. Every login in it is already in your vault.`
+        : parsed.tooLong
+          ? `No logins imported. ${plural(parsed.tooLong, 'row')} in ${file.name} ${parsed.tooLong === 1 ? 'has' : 'have'} a password or note that is too long to store.`
+          : `No logins could be read from ${file.name}.`,
       'info',
     );
   }
   const left = [];
   if (duplicates) left.push(`${plural(duplicates, 'row')} already in your vault`);
   if (parsed.skipped) left.push(`${plural(parsed.skipped, 'row')} without login details`);
+  if (parsed.tooLong) left.push(`${plural(parsed.tooLong, 'row')} whose password or note is too long to store`);
   const confirmed = await confirmDialog({
     title: `Import ${plural(fresh.length, 'login')}?`,
     message: `${file.name} has ${plural(fresh.length, 'login')} to add.${left.length ? ` Leaving out ${left.join(' and ')}.` : ''} The CSV file is not encrypted, so delete it once the import is done.`,
@@ -1825,6 +1881,7 @@ function bindEvents() {
       if (state.session && state.data.settings.lockOnHide) lock('Locked because the tab was hidden.');
     } else {
       checkIdle();
+      if (clip.pending && !clip.timer) clearClipboard();
     }
   });
   window.addEventListener('focus', () => {
@@ -1834,6 +1891,10 @@ function bindEvents() {
   });
   window.addEventListener('pagehide', () => {
     if (persistTimer) persist();
+  });
+  // A page restored from the back/forward cache must not come back unlocked.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) lock('Locked because you left the page.');
   });
 
   channel?.addEventListener('message', (event) => {

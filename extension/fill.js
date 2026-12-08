@@ -3,20 +3,26 @@
 
 /**
  * Fill a login form in the top frame of the page.
- * @param {{ username: string, password: string, hostname: string }} login
- *   hostname: the host the popup showed to the user. If the tab has moved to another
- *   host since then, nothing is filled.
+ * @param {{ username: string, password: string, origin: string }} login
+ *   origin: scheme, host and port of the page the popup matched the login against. If the
+ *   tab has moved to any other origin since then, nothing is filled.
  * @returns {{ ok: boolean, reason?: 'moved'|'no-fields', username?: boolean, password?: boolean }}
  */
 export function fillLogin(login) {
-  if (location.hostname.toLowerCase() !== login.hostname) return { ok: false, reason: 'moved' };
+  if (location.origin !== login.origin) return { ok: false, reason: 'moved' };
 
   const usable = (el) => {
     if (el.disabled || el.readOnly) return false;
     const box = el.getBoundingClientRect();
     if (box.width < 2 || box.height < 2) return false;
-    const style = getComputedStyle(el);
-    return style.visibility !== 'hidden' && style.display !== 'none';
+    // Fields placed off screen are a common way to collect values the user cannot see.
+    const doc = document.documentElement;
+    if (box.right < 0 || box.bottom < -doc.scrollHeight || box.left > Math.max(doc.scrollWidth, innerWidth)) return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) < 0.1) return false;
+    }
+    return true;
   };
   const inputs = [...document.querySelectorAll('input')].filter(usable);
   const isPassword = (el) => el.type === 'password';
@@ -34,7 +40,8 @@ export function fillLogin(login) {
     usernameField = before.reverse().find((el) => /user|email|login|account/.test(hint(el))) ?? before[0] ?? null;
   } else {
     // Sign in pages that ask for the username first and the password on the next step.
-    usernameField = inputs.find((el) => isText(el) && /username|email|login/.test(hint(el))) ?? inputs.find((el) => el.type === 'email') ?? null;
+    // Only a field that declares itself a username, so a newsletter box is never filled.
+    usernameField = inputs.find((el) => isText(el) && /^(username|email)$/.test(el.autocomplete)) ?? null;
   }
 
   // Frameworks such as React track the value through the native setter and input events.

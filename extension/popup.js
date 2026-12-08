@@ -5,7 +5,7 @@
 // Nothing is filled without a click, and only into a page whose address matches the login.
 
 import { unlockVault, openWithSession, sameKdf, parseEnvelope, bytesToBase64, base64ToBytes, VaultError } from './lib/crypto.js';
-import { pageInfo, usableEntries, splitEntries, searchEntries } from './match.js';
+import { pageInfo, matchKind, usableEntries, splitEntries, searchEntries } from './match.js';
 import { fillLogin } from './fill.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -22,6 +22,7 @@ const state = {
   envelope: null,
   entries: [],
   statusTimer: null,
+  confirmId: null, // a parent domain login waiting for its second click
 };
 
 /** Build an element. Text is always set as text, never parsed as HTML. */
@@ -228,11 +229,14 @@ function showList(data) {
   $('#search').focus();
 }
 
+/** @param {false|'exact'|'subdomain'} canFill */
 function row(entry, canFill) {
   const letter = ([...entry.title.trim()][0] ?? '?').toUpperCase();
   const actions = [];
-  if (canFill) {
+  if (canFill === 'exact') {
     actions.push(h('button', { type: 'button', class: 'btn btn-primary button-xsm', 'data-action': 'fill', 'data-id': entry.id }, 'Fill'));
+  } else if (canFill === 'subdomain') {
+    actions.push(h('button', { type: 'button', class: 'btn btn-secondary button-xsm', 'data-action': 'fill', 'data-id': entry.id }, 'Fill'));
   }
   if (entry.username) {
     actions.push(
@@ -256,7 +260,11 @@ function row(entry, canFill) {
       'span',
       { class: 'row-text' },
       h('span', { class: 'title-4' }, entry.title),
-      h('span', { class: 'caption-5 muted' }, entry.username || pageInfo(entry.url)?.host || 'No username'),
+      h(
+        'span',
+        { class: 'caption-5 muted' },
+        canFill === 'subdomain' ? `Saved for ${pageInfo(entry.url).host}` : entry.username || pageInfo(entry.url)?.host || 'No username',
+      ),
     ),
     h('span', { class: 'row-actions' }, actions),
   );
@@ -266,25 +274,27 @@ const group = (title, entries, canFill) =>
   h('section', { class: 'group' }, h('h2', { class: 'caption-3 group-title' }, title), h('ul', { class: 'rows', role: 'list' }, entries.map((entry) => row(entry, canFill))));
 
 function renderList() {
+  state.confirmId = null;
   const query = $('#search').value.trim();
-  const { matches, others } = state.page ? splitEntries(state.entries, state.page) : { matches: [], others: [...state.entries] };
+  const { matches, parents, others } = state.page ? splitEntries(state.entries, state.page) : { matches: [], parents: [], others: [...state.entries] };
+  const kindOf = (entry) => (matches.includes(entry) ? 'exact' : parents.includes(entry) ? 'subdomain' : false);
   const groups = [];
 
   if (query) {
     const found = searchEntries(state.entries, query);
-    const matchIds = new Set(matches.map((entry) => entry.id));
     groups.push(
       found.length
-        ? h('section', { class: 'group' }, h('h2', { class: 'caption-3 group-title' }, 'Search results'), h('ul', { class: 'rows', role: 'list' }, found.map((entry) => row(entry, matchIds.has(entry.id)))))
+        ? h('section', { class: 'group' }, h('h2', { class: 'caption-3 group-title' }, 'Search results'), h('ul', { class: 'rows', role: 'list' }, found.map((entry) => row(entry, kindOf(entry)))))
         : h('p', { class: 'empty body-6' }, `No logins match “${query}”.`),
     );
   } else {
     if (state.page) {
       groups.push(
         matches.length
-          ? group(`For ${state.page.host}`, matches, true)
+          ? group(`For ${state.page.host}`, matches, 'exact')
           : h('p', { class: 'empty body-6' }, `No saved login for ${state.page.host}. Search below to copy one from another site.`),
       );
+      if (parents.length) groups.push(group('Saved for a parent domain', parents, 'subdomain'));
     } else {
       groups.push(h('p', { class: 'empty body-6' }, 'This tab is not a web page, so nothing can be filled here. You can still copy a login.'));
     }
@@ -303,16 +313,29 @@ async function copy(text, label) {
   }
 }
 
-async function fill(entry) {
+async function fill(entry, button) {
   if (!state.tab?.id || !state.page) return;
-  // Checked again here, not only when the list was drawn.
-  if (!splitEntries([entry], state.page).matches.length) return setStatus('This login is saved for a different site.', 'error');
+  // Checked again here against the tab's current address, not only when the list was drawn.
+  let current = null;
+  try {
+    current = pageInfo((await api.tabs.get(state.tab.id)).url ?? '');
+  } catch {
+    // the tab was closed
+  }
+  if (!current || current.origin !== state.page.origin) return setStatus('The tab moved to another site. Open the popup again to fill.', 'error');
+  const kind = matchKind(entry.url, current);
+  if (!kind) return setStatus('This login is saved for a different site.', 'error');
+  if (kind === 'subdomain' && state.confirmId !== entry.id) {
+    state.confirmId = entry.id;
+    button.textContent = 'Confirm';
+    return setStatus(`Saved for ${pageInfo(entry.url).host}, not ${current.host}. Fill only if you trust this subdomain. Click Confirm to fill.`, 'error');
+  }
   let result;
   try {
     [{ result }] = await api.scripting.executeScript({
       target: { tabId: state.tab.id }, // top frame only: never into embedded frames
       func: fillLogin,
-      args: [{ username: entry.username, password: entry.password, hostname: state.page.hostname }],
+      args: [{ username: entry.username, password: entry.password, origin: current.origin }],
     });
   } catch {
     // Browser pages, the extension store and tabs that moved to another site all end up here.
@@ -330,7 +353,7 @@ function onGroupsClick(event) {
   if (!button) return;
   const entry = state.entries.find((item) => item.id === button.dataset.id);
   if (!entry) return;
-  if (button.dataset.action === 'fill') fill(entry);
+  if (button.dataset.action === 'fill') fill(entry, button);
   else if (button.dataset.action === 'copy-username') copy(entry.username, 'Username');
   else if (button.dataset.action === 'copy-password') copy(entry.password, 'Password');
 }

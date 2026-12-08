@@ -33,6 +33,7 @@ export async function fetchInfo() {
  * Read the sync file.
  * @param {string|null} knownEtag when given, an unchanged file answers without a body.
  * @returns {Promise<{status:'missing'} | {status:'unchanged'} | {status:'damaged', etag:string} | {status:'ok', envelope:unknown, etag:string}>}
+ * Throws SyncError when the server cannot be reached or refuses the path.
  */
 export async function fetchRemote(knownEtag = null) {
   const res = await request(VAULT_URL, knownEtag ? { headers: { 'If-None-Match': knownEtag } } : {});
@@ -40,6 +41,9 @@ export async function fetchRemote(knownEtag = null) {
   if (res.status === 204) return { status: 'missing' };
   if (res.status === 304) return { status: 'unchanged' };
   if (res.status === 422) return { status: 'damaged', etag };
+  if (res.status === 409) {
+    throw new SyncError('SERVER', 'The sync file path is a link or a folder, not a regular file. Pass Vault does not follow links there. Replace it with a real file or remove it.');
+  }
   if (!res.ok) throw new SyncError('SERVER', `The server answered ${res.status} when reading the sync file.`);
   let envelope;
   try {
@@ -63,6 +67,7 @@ export async function pushRemote(envelope, etag) {
     body: JSON.stringify(envelope),
   });
   if (res.status === 412) return { ok: false };
+  if (res.status === 409) throw new SyncError('SERVER', 'The sync file path is a link or a folder, not a regular file. Nothing was written.');
   if (!res.ok) throw new SyncError('SERVER', `The server answered ${res.status} when writing the sync file.`);
   return { ok: true, etag: res.headers.get('ETag') };
 }

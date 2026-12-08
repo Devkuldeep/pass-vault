@@ -101,7 +101,7 @@ try {
   check('reveal shows the password', (await a.text('#detail-password')) === 'Fx-secret-pw-64!');
   await A.click('#detail [data-action="copy-field"][data-field="password"]');
   await a.waitToast('/Password copied/', 'copied');
-  check('copying a password works and announces the clipboard timer', /clears in 20 seconds/.test((await A.evaluate(`[...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`))));
+  check('copying a password works and announces the clipboard timer', /clears it after 20 seconds/.test((await A.evaluate(`[...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`))));
   check('the copied password is on the clipboard', (await A.evaluate(`navigator.clipboard.readText()`).catch((err) => String(err))) === 'Fx-secret-pw-64!');
 
   await A.click('.topbar [data-action="open-generator"]');
@@ -215,15 +215,15 @@ try {
   check('lock forgets the key', (await B.evaluate(`browser.storage.session.get(null).then((all) => Object.keys(all).length)`)) === 0);
 
   // The function the extension injects into pages, run against real forms in Firefox.
-  const login = { username: 'ana@fixture.example', password: 'Fixture-pw "quoted" 42!', hostname: '127.0.0.1' };
+  const login = { username: 'ana@fixture.example', password: 'Fixture-pw "quoted" 42!', origin: fixture.origin };
   await B.goto(`${fixture.origin}/login`);
   const filled = await B.evaluate(`(${fillLogin.toString()})(${JSON.stringify(login)})`);
   const values = await B.evaluate(`Object.fromEntries([...document.querySelectorAll('input[id]')].map(i => [i.id, i.value]))`);
   check('the fill function fills the sign in form', filled.ok && values.email === login.username && values.pw === login.password, JSON.stringify(filled));
   check('and leaves search, hidden, disabled and sign up fields alone', [values.q, values['hidden-user'], values.locked, values['new-user'], values['new-pw']].join('') === '');
   check('the page is told through input events', (await B.evaluate('window.__model.pw')) === login.password);
-  const moved = await B.evaluate(`(${fillLogin.toString()})(${JSON.stringify({ ...login, hostname: 'elsewhere.example' })})`);
-  check('it refuses when the page is not the expected site', moved.ok === false && moved.reason === 'moved');
+  const moved = await B.evaluate(`(${fillLogin.toString()})(${JSON.stringify({ ...login, origin: 'http://127.0.0.1:1' })})`);
+  check('it refuses when the page is on another origin, even on the same host', moved.ok === false && moved.reason === 'moved');
   await B.goto(`${fixture.origin}/step`);
   await B.evaluate(`(${fillLogin.toString()})(${JSON.stringify(login)})`);
   check('it fills a username only step', (await B.evaluate(`document.querySelector('#user').value`)) === login.username);

@@ -18,6 +18,7 @@ export function pageInfo(url) {
   const hostname = parsed.hostname.toLowerCase();
   if (!hostname) return null;
   return {
+    origin: parsed.origin, // scheme, host and port, as the page reports location.origin
     hostname, // exactly what the page reports as location.hostname
     host: stripWww(hostname),
     port: parsed.port,
@@ -27,21 +28,32 @@ export function pageInfo(url) {
 }
 
 /**
- * True when a login saved for `entryUrl` may be filled into `page`.
- *   - The host must be the saved host or one of its subdomains ("www." is ignored).
+ * How a login saved for `entryUrl` relates to `page`:
+ *   'exact'     the same host ("www." is ignored), offered for filling
+ *   'subdomain' the page is on a subdomain of the saved host. Offered, but the popup names
+ *               the saved host and asks for a second click, because many sites hand out
+ *               subdomains to other people (user pages, blogs, shops).
+ *   false       never offered
+ * Rules:
+ *   - The host must be the saved host or one of its subdomains.
  *   - The port must be the same.
  *   - A login saved for an https address is never offered on a plain http page.
  * Similar looking hosts (examp1e.com, example.com.evil.net) never match.
  */
-export function entryMatchesPage(entryUrl, page) {
+export function matchKind(entryUrl, page) {
   const saved = pageInfo(entryUrl);
   if (!saved || !page) return false;
   if (saved.port !== page.port) return false;
   if (!page.secure && saved.secure && !page.local) return false;
-  if (saved.host === page.host) return true;
+  if (saved.host === page.host) return 'exact';
   // Subdomains only make sense for real domain names, not for IP addresses or single labels.
   if (!saved.host.includes('.') || IPV4.test(saved.host) || saved.host.startsWith('[')) return false;
-  return page.host.endsWith(`.${saved.host}`);
+  return page.host.endsWith(`.${saved.host}`) ? 'subdomain' : false;
+}
+
+/** True when a login may be offered on the page at all (exact or subdomain match). */
+export function entryMatchesPage(entryUrl, page) {
+  return matchKind(entryUrl, page) !== false;
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -61,15 +73,20 @@ export function usableEntries(data) {
     }));
 }
 
-/** Split logins into those for the current page and the rest, both sorted by name. */
+/**
+ * Split logins into exact matches for the current page, matches saved for a parent domain,
+ * and the rest. Each list is sorted by name.
+ */
 export function splitEntries(entries, page) {
   const matches = [];
+  const parents = [];
   const others = [];
-  for (const entry of entries) (entryMatchesPage(entry.url, page) ? matches : others).push(entry);
-  // An exact host match is listed before a parent domain match.
-  matches.sort((a, b) => Number(pageInfo(b.url).host === page.host) - Number(pageInfo(a.url).host === page.host) || byTitle(a, b));
-  others.sort(byTitle);
-  return { matches, others };
+  for (const entry of entries) {
+    const kind = matchKind(entry.url, page);
+    (kind === 'exact' ? matches : kind === 'subdomain' ? parents : others).push(entry);
+  }
+  for (const list of [matches, parents, others]) list.sort(byTitle);
+  return { matches, parents, others };
 }
 
 /** Every word of the query must appear in the name, username or host. */

@@ -190,19 +190,29 @@ export function findEntry(data, id) {
   return data.entries.find((entry) => entry.id === id) ?? null;
 }
 
+/** A timestamp that is `now`, but always later than `previous`, whatever the clock says. */
+function after(previous, now) {
+  const earlier = Date.parse(previous);
+  return Number.isFinite(earlier) && earlier >= Date.parse(now) ? new Date(earlier + 1).toISOString() : now;
+}
+
 export function updateEntry(data, id, value, now = new Date().toISOString()) {
   const entry = findEntry(data, id);
   if (!entry) return null;
+  // An edit must count as newer than what it replaces, even if the copy it replaces was
+  // stamped by a device whose clock runs ahead. Otherwise sync would undo the edit.
+  now = after(entry.updatedAt, now);
   if (value.password !== undefined && value.password !== entry.password) entry.passwordChangedAt = value.password ? now : null;
   Object.assign(entry, value, { updatedAt: now });
   return entry;
 }
 
 export function deleteEntry(data, id, now = new Date().toISOString()) {
-  const before = data.entries.length;
-  data.entries = data.entries.filter((entry) => entry.id !== id);
-  if (data.entries.length === before) return false;
-  data.deleted = sanitizeTombstones([...(data.deleted ?? []), { id, deletedAt: now }]);
+  const entry = findEntry(data, id);
+  if (!entry) return false;
+  data.entries = data.entries.filter((item) => item.id !== id);
+  // Later than the login's last change, so the deletion wins at the next sync.
+  data.deleted = sanitizeTombstones([...(data.deleted ?? []), { id, deletedAt: after(entry.updatedAt, now) }]);
   return true;
 }
 
@@ -216,7 +226,7 @@ export function reviveEntries(data, now = new Date().toISOString()) {
   data.deleted = (data.deleted ?? []).filter((stone) => {
     const entry = present.get(stone.id);
     if (!entry) return true;
-    entry.updatedAt = now;
+    entry.updatedAt = after(stone.deletedAt, now);
     revived++;
     return false;
   });
@@ -306,9 +316,15 @@ export function mergeEntries(current, incoming) {
   return { entries: [...byId.values()], added, updated, skipped };
 }
 
+// Clocks on two devices never agree exactly. Timestamps further ahead than this are not believed.
+export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
+
+const contentOf = (entry) =>
+  JSON.stringify([entry.updatedAt, entry.title, entry.username, entry.password, entry.url, entry.notes, entry.favorite, entry.passwordChangedAt]);
+
 const vaultSignature = (entries, deleted, retiredSalts) =>
   JSON.stringify([
-    entries.map((entry) => `${entry.id} ${entry.updatedAt}`).sort(),
+    entries.map((entry) => `${entry.id} ${contentOf(entry)}`).sort(),
     deleted.map((stone) => `${stone.id} ${stone.deletedAt}`).sort(),
     [...retiredSalts].sort(),
   ]);
@@ -316,26 +332,46 @@ const vaultSignature = (entries, deleted, retiredSalts) =>
 /**
  * Two way merge for sync. For each login the most recent change wins, and a deletion counts
  * as a change. Settings are per device and are not merged.
+ *
+ * Timestamps from the future are pulled back to `now` first. Without that, one device with
+ * a fast clock could pin its copy of a login so that no later edit or deletion ever wins.
+ * Two copies with the same timestamp but different content are settled the same way on
+ * every device, so they cannot disagree forever.
  * @returns {{ entries, deleted, retiredSalts, localChanged: boolean, remoteChanged: boolean, added: number, updated: number, removed: number }}
  *   localChanged: the merge differs from `local`, so this device must save it.
  *   remoteChanged: the merge differs from `remote`, so the sync file must be rewritten.
  *   added, updated, removed: what changed on this device.
  */
-export function mergeVaults(local, remote) {
-  const localEntries = local.entries ?? [];
-  const remoteEntries = remote.entries ?? [];
-  const localDeleted = sanitizeTombstones(local.deleted);
-  const remoteDeleted = sanitizeTombstones(remote.deleted);
+export function mergeVaults(local, remote, now = Date.now()) {
+  const limit = now + MAX_CLOCK_SKEW_MS;
+  const present = new Date(now).toISOString();
+  const clampEntry = (entry) => (Date.parse(entry.updatedAt) > limit ? { ...entry, updatedAt: present } : entry);
+  const clampStone = (stone) => (Date.parse(stone.deletedAt) > limit ? { ...stone, deletedAt: present } : stone);
+
+  // Signatures are taken from the original data, so a clamped timestamp counts as a change
+  // and is written back to wherever it came from.
+  const originalLocal = vaultSignature(local.entries ?? [], sanitizeTombstones(local.deleted), sanitizeRetiredSalts(local.retiredSalts));
+  const originalRemote = vaultSignature(remote.entries ?? [], sanitizeTombstones(remote.deleted), sanitizeRetiredSalts(remote.retiredSalts));
+
+  const localEntries = (local.entries ?? []).map(clampEntry);
+  const remoteEntries = (remote.entries ?? []).map(clampEntry);
+  const localDeleted = sanitizeTombstones(sanitizeTombstones(local.deleted).map(clampStone));
+  const remoteDeleted = sanitizeTombstones(sanitizeTombstones(remote.deleted).map(clampStone));
   const localRetired = sanitizeRetiredSalts(local.retiredSalts);
   const remoteRetired = sanitizeRetiredSalts(remote.retiredSalts);
   const retiredSalts = sanitizeRetiredSalts([...remoteRetired, ...localRetired]);
 
-  const before = new Map(localEntries.map((entry) => [entry.id, entry]));
-  const byId = new Map(before);
+  const before = new Map((local.entries ?? []).map((entry) => [entry.id, contentOf(entry)]));
+  const byId = new Map(localEntries.map((entry) => [entry.id, entry]));
   for (const entry of remoteEntries) {
     const existing = byId.get(entry.id);
-    // Ties keep the local copy, so two devices with identical data settle without rewriting.
-    if (!existing || Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt)) byId.set(entry.id, entry);
+    if (!existing) {
+      byId.set(entry.id, entry);
+      continue;
+    }
+    const diff = Date.parse(entry.updatedAt) - Date.parse(existing.updatedAt);
+    // Same timestamp, different content: every device picks the same copy.
+    if (diff > 0 || (diff === 0 && contentOf(entry) > contentOf(existing))) byId.set(entry.id, entry);
   }
 
   const deleted = [];
@@ -351,8 +387,8 @@ export function mergeVaults(local, remote) {
   let updated = 0;
   for (const entry of entries) {
     const previous = before.get(entry.id);
-    if (!previous) added++;
-    else if (previous !== entry) updated++;
+    if (previous === undefined) added++;
+    else if (previous !== contentOf(entry)) updated++;
   }
   const removed = localEntries.filter((entry) => !byId.has(entry.id)).length;
 
@@ -361,8 +397,8 @@ export function mergeVaults(local, remote) {
     entries,
     deleted,
     retiredSalts,
-    localChanged: merged !== vaultSignature(localEntries, localDeleted, localRetired),
-    remoteChanged: merged !== vaultSignature(remoteEntries, remoteDeleted, remoteRetired),
+    localChanged: merged !== originalLocal,
+    remoteChanged: merged !== originalRemote,
     added,
     updated,
     removed,

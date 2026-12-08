@@ -121,7 +121,7 @@ try {
   await page.click('#detail [data-action="copy-field"][data-field="password"]');
   await sleep(200);
   check('copy puts the password on the clipboard', (await page.evaluate(`navigator.clipboard.readText()`)) === 'vJ7#mQ2x!Lp9@Zr4wT');
-  check('copy toast mentions the clipboard timer', (await toasts()).some((t) => /Password copied\. The clipboard clears in 20 seconds/.test(t)), JSON.stringify(await toasts()));
+  check('copy toast mentions the clipboard timer', (await toasts()).some((t) => /Password copied\. Pass Vault clears it after 20 seconds, or when you return to this tab/.test(t)), JSON.stringify(await toasts()));
   await page.evaluate(`[...document.querySelectorAll('.entry-row')].find(r => r.textContent.includes('Fabrikam')).click()`);
   await sleep(100);
   check('switching logins masks the password again', (await text('#detail-password')) === '••••••••••••');

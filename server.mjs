@@ -6,7 +6,7 @@
 
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -97,15 +97,49 @@ const sendJson = (res, status, value, headers = {}, head = false) =>
 
 const etagOf = (bytes) => `"${createHash('sha256').update(bytes).digest('hex')}"`;
 
-/** Read the sync file. Returns null when it does not exist. */
+/**
+ * Read the sync file. Returns null when it does not exist.
+ * The path must be a regular file. A symbolic link or anything else is never read or
+ * replaced: the folder may be shared with other people or devices, and following a link
+ * would let them point the server at any file this user can read or write.
+ */
 async function readSyncFile(file) {
+  let info;
   try {
-    const info = await stat(file);
-    if (!info.isFile() || info.size > MAX_VAULT_BYTES) return { bytes: null, etag: `"unreadable-${info.size}-${info.mtimeMs}"` };
-    const bytes = await readFile(file);
-    return { bytes, etag: etagOf(bytes) };
+    info = await lstat(file);
   } catch (err) {
     if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  if (!info.isFile()) return { blocked: true };
+  if (info.size > MAX_VAULT_BYTES) return { bytes: null, etag: `"unreadable-${info.size}-${info.mtimeMs}"` };
+  const bytes = await readFile(file);
+  return { bytes, etag: etagOf(bytes) };
+}
+
+function isEnvelope(bytes) {
+  try {
+    parseEnvelope(JSON.parse(bytes.toString('utf8')));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Write through an exclusive temp file and a rename, which replaces a link instead of following it. */
+async function writeAtomic(target, bytes) {
+  const temp = path.join(path.dirname(target), `.${path.basename(target)}.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temp, target);
+  } catch (err) {
+    await rm(temp, { force: true });
     throw err;
   }
 }
@@ -128,28 +162,16 @@ function readBody(req, limit) {
   });
 }
 
-/** Replace the sync file without ever leaving a half written copy behind. */
-async function writeSyncFile(file, bytes) {
-  const dir = path.dirname(file);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const temp = path.join(dir, `.${path.basename(file)}.${randomBytes(6).toString('hex')}.tmp`);
-  try {
-    const handle = await open(temp, 'wx', 0o600);
-    try {
-      await handle.writeFile(bytes);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    // Keep the previous copy, so one bad write can be undone by hand.
-    await copyFile(file, `${file}.bak`).catch((err) => {
-      if (err.code !== 'ENOENT') throw err;
-    });
-    await rename(temp, file);
-  } catch (err) {
-    await rm(temp, { force: true });
-    throw err;
-  }
+/**
+ * Replace the sync file without ever leaving a half written copy behind.
+ * @param {Buffer|null} previous the bytes being replaced, kept as .bak when they are a vault
+ */
+async function writeSyncFile(file, bytes, previous) {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  // Keep the previous copy, so one bad write can be undone by hand. Only a real vault is
+  // kept: arbitrary bytes that someone dropped into a shared folder are never copied on.
+  if (previous && isEnvelope(previous)) await writeAtomic(`${file}.bak`, previous);
+  await writeAtomic(file, bytes);
 }
 
 function displayPath(file) {
@@ -167,7 +189,7 @@ export function createVaultServer({ syncFile = defaultSyncFile() } = {}) {
     if (pathname === '/api/info') {
       if (req.method !== 'GET' && !head) return sendJson(res, 405, { error: 'method-not-allowed' }, { Allow: 'GET, HEAD' });
       const current = await readSyncFile(syncFile);
-      return sendJson(res, 200, { syncFile: displayPath(syncFile), exists: Boolean(current) }, {}, head);
+      return sendJson(res, 200, { syncFile: displayPath(syncFile), exists: Boolean(current) && !current.blocked }, {}, head);
     }
     if (pathname !== '/api/vault') return sendJson(res, 404, { error: 'not-found' }, {}, head);
 
@@ -175,6 +197,7 @@ export function createVaultServer({ syncFile = defaultSyncFile() } = {}) {
       const current = await readSyncFile(syncFile);
       // 204 rather than 404: an absent sync file is a normal state, not an error.
       if (!current) return send(res, 204, '', {}, true);
+      if (current.blocked) return sendJson(res, 409, { error: 'not-a-regular-file' }, {}, head);
       if (req.headers['if-none-match'] === current.etag) return send(res, 304, '', { ETag: current.etag }, true);
       let valid = false;
       try {
@@ -214,10 +237,11 @@ export function createVaultServer({ syncFile = defaultSyncFile() } = {}) {
 
     const task = writes.then(async () => {
       const current = await readSyncFile(syncFile);
+      if (current?.blocked) return sendJson(res, 409, { error: 'not-a-regular-file' });
       if (createOnly ? current : !current || current.etag !== ifMatch) {
         return sendJson(res, 412, { error: 'precondition-failed' }, current ? { ETag: current.etag } : {});
       }
-      await writeSyncFile(syncFile, bytes);
+      await writeSyncFile(syncFile, bytes, current?.bytes ?? null);
       return sendJson(res, 200, { ok: true }, { ETag: etagOf(bytes) });
     });
     writes = task.catch(() => {});
@@ -295,6 +319,14 @@ if (isMain) {
     console.log(`Pass Vault is running at http://${LOOPBACK}:${port}`);
     console.log('It only accepts connections from this computer. Press Ctrl+C to stop.');
     console.log(`Sync file (used only when sync is turned on in Settings): ${syncFile}`);
+    lstat(path.dirname(syncFile)).then(
+      (info) => {
+        if (process.platform !== 'win32' && info.mode & 0o022) {
+          console.log('Warning: other accounts on this computer can write in the sync file\'s folder. They could replace or remove the sync file.');
+        }
+      },
+      () => {},
+    );
     if (port !== DEFAULT_PORT) {
       console.log(`Heads up: your vault is stored per address. A vault created on port ${DEFAULT_PORT} will not appear here.`);
     }

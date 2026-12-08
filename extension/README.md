@@ -43,15 +43,16 @@ If Pass Vault runs on a port other than 8787, set it in the extension's options 
 
 - It has access to `http://127.0.0.1` (to read the encrypted vault from the Pass Vault app) and to the tab you click it on (`activeTab`). It has no access to your other tabs and runs nothing in a page until you click **Fill**.
 - The vault is decrypted inside the popup. The server and the sync file only ever hold ciphertext.
-- **Fill is only offered when the site matches.** The page's host must be the saved host or a subdomain of it, on the same port. A login saved for an `https` address is never offered on a plain `http` page. Look alike addresses do not match.
-- It fills the top page only, never an embedded frame, and re-checks the page's address at the moment of filling.
+- **Fill is only offered when the site matches.** The page's host must be the saved host (`www.` is ignored), on the same port. A login saved for an `https` address is never offered on a plain `http` page. Look alike addresses do not match.
+- A login saved for `example.com` is listed on `shop.example.com` under **Saved for a parent domain**, and filling it takes a second click on **Confirm**. Many sites give out subdomains to other people, so only confirm when you trust that subdomain.
+- It fills the top page only, never an embedded frame, and only fields that are visible. Just before filling it checks again that the tab is still on the same origin (scheme, host and port).
 - It is read only. Add and edit logins in the Pass Vault app.
 
 ## Trade offs to know about
 
 - **Stay unlocked** keeps the vault's encryption key in the browser's memory only session storage for up to 5 minutes, then a timer deletes it. It is never written to disk and is gone when the browser closes. During those minutes, something able to read the extension's memory could take the key. Leave the box unticked if that worries you. The master password itself is never stored.
 - **Copied passwords are not cleared automatically.** The popup closes as soon as you click elsewhere, so it cannot clear the clipboard later the way the app does. Prefer **Fill**.
-- **Subdomain matching.** A login saved for `example.com` is offered on `anything.example.com`. Save logins with the most specific address you can for sites that host other people's content on subdomains.
+- **Older copies.** The extension trusts whatever the sync file holds. If someone replaces it with an older copy, the extension shows those older logins until Pass Vault rewrites the file.
 - Any page you fill a password into can read it. That is what signing in means, but it is why the match rules above are strict.
 
 ## Files

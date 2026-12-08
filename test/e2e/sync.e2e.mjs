@@ -202,6 +202,9 @@ try {
   check('the old password does not open the rewritten sync file', /did not open the sync file/.test(await B.text('#backup-password-error')));
   await B.page.fill('#backup-password', MASTER2);
   await B.page.click('#backup-submit');
+  await B.page.waitFor(`document.querySelector('#dlg-confirm').open`, 15000, 'B: switch confirmation');
+  check('switching to the other password asks first and says what changes', /Switch to the sync file/.test(await B.text('#confirm-title')) && /Only continue if you changed the master password/.test(await B.text('#confirm-message')));
+  await B.page.click('#confirm-submit');
   await B.waitToast('/now uses its master password/', 'adopted');
   await B.page.waitFor(`/In sync/.test(document.querySelector('#sync-status').textContent)`, 8000, 'B: in sync again');
   check('entering the new password resumes sync', !(await B.visible('#sync-unlock')));
@@ -256,8 +259,13 @@ try {
   console.log('\n# A damaged sync file');
   writeFileSync(SYNC_FILE, '{"format":"pass-va');
   await A.page.click('[data-action="sync-now"]');
-  await A.waitToast('/sync file match/', 'manual sync');
-  check('a half written sync file is repaired from this browser', (await unlockVault(fileJson(), MASTER2)).data.entries.length === 3);
+  await A.page.waitFor(`/damaged/.test(document.querySelector('#sync-status').textContent)`, 8000, 'A: damaged notice');
+  check('a half written sync file pauses sync instead of being overwritten', readFileSync(SYNC_FILE, 'utf8') === '{"format":"pass-va' && await A.visible('#sync-overwrite') && !(await A.visible('#sync-unlock')));
+  await A.page.click('[data-action="sync-overwrite"]');
+  await A.page.waitFor(`document.querySelector('#dlg-confirm').open`);
+  await A.page.click('#confirm-submit');
+  await waitForFile((f) => f.format === 'pass-vault', 'damaged file replaced'); // a toast from the step above may still be showing
+  check('the user can choose to repair it from this browser', (await unlockVault(fileJson(), MASTER2)).data.entries.length === 3);
 
   console.log('\n# Turning sync off');
   await A.page.click('#set-sync');

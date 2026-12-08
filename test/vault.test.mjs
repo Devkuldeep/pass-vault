@@ -100,8 +100,9 @@ test('createEntry and updateEntry track timestamps', () => {
   assert.equal(created.updatedAt, T1);
   assert.equal(created.passwordChangedAt, T0, 'renaming must not touch the password date');
 
-  V.updateEntry(data, created.id, { password: 'a new password entirely' }, T1);
-  assert.equal(created.passwordChangedAt, T1);
+  const LATER = '2026-02-02T00:00:00.000Z';
+  V.updateEntry(data, created.id, { password: 'a new password entirely' }, LATER);
+  assert.equal(created.passwordChangedAt, LATER);
   assert.equal(V.updateEntry(data, 'missing-id', { title: 'x' }), null);
 });
 
@@ -356,4 +357,54 @@ test('retired key salts are cleaned, merged and passed on by sync', () => {
   assert.equal(merged.localChanged && merged.remoteChanged, true, 'both sides learn the other retired key');
   const settled = V.mergeVaults({ entries: [], retiredSalts: merged.retiredSalts }, { entries: [], retiredSalts: merged.retiredSalts });
   assert.equal(settled.localChanged || settled.remoteChanged, false);
+});
+
+test('an edit or deletion always counts as newer than the copy it replaces', () => {
+  const FUTURE = '2031-01-01T00:00:00.000Z';
+  const a = { ...entry(), updatedAt: FUTURE }; // stamped by a device whose clock runs ahead
+  const data = vault([a]);
+  V.updateEntry(data, a.id, { password: 'changed today' }, T1);
+  assert.equal(a.updatedAt, '2031-01-01T00:00:00.001Z');
+  const synced = V.mergeVaults(data, vault([{ ...a, password: 'old', updatedAt: FUTURE }]), Date.parse('2031-06-01T00:00:00Z'));
+  assert.equal(synced.entries[0].password, 'changed today', 'the stale copy does not win');
+
+  V.deleteEntry(data, a.id, T1);
+  assert.equal(data.deleted[0].deletedAt, '2031-01-01T00:00:00.002Z');
+  const gone = V.mergeVaults(data, vault([{ ...a, updatedAt: FUTURE }]), Date.parse('2031-06-01T00:00:00Z'));
+  assert.deepEqual(gone.entries, [], 'the deletion sticks');
+});
+
+test('mergeVaults does not believe timestamps from the future', () => {
+  const NOW = Date.parse(T2);
+  const a = entry({ title: 'A' });
+  const pinned = { ...a, password: 'pinned', updatedAt: '2099-01-01T00:00:00.000Z' };
+  const first = V.mergeVaults(vault([a]), vault([pinned]), NOW);
+  assert.equal(first.entries[0].updatedAt, T2, 'pulled back to now');
+  assert.equal(first.remoteChanged, true, 'and the corrected time is written back');
+  // A later edit here now wins, which a 2099 timestamp would have prevented.
+  const data = vault(first.entries);
+  V.updateEntry(data, a.id, { password: 'fresh' }, T3);
+  assert.equal(V.mergeVaults(data, vault(first.entries), Date.parse(T3)).entries[0].password, 'fresh');
+
+  const b = entry({ title: 'B' });
+  const stone = V.mergeVaults(vault([b]), vault([], [{ id: b.id, deletedAt: '2099-01-01T00:00:00.000Z' }]), NOW);
+  assert.deepEqual(stone.deleted, [{ id: b.id, deletedAt: T2 }], 'a future tombstone cannot ban an id forever');
+  const back = vault([{ ...b }], stone.deleted);
+  V.reviveEntries(back, T3);
+  assert.equal(V.mergeVaults(back, vault([], stone.deleted), Date.parse(T3)).entries.length, 1, 'so an import can bring the login back');
+
+  const within = { ...a, updatedAt: new Date(NOW + 60_000).toISOString() };
+  assert.equal(V.mergeVaults(vault([a]), vault([within]), NOW).entries[0].updatedAt, within.updatedAt, 'small clock differences are left alone');
+});
+
+test('copies with the same timestamp but different content settle the same way on both sides', () => {
+  const a = entry({ title: 'A' });
+  const x = { ...a, password: 'aaa' };
+  const y = { ...a, password: 'zzz' };
+  const here = V.mergeVaults(vault([x]), vault([y]), Date.parse(T2));
+  const there = V.mergeVaults(vault([y]), vault([x]), Date.parse(T2));
+  assert.equal(here.entries[0].password, there.entries[0].password);
+  assert.equal(here.localChanged !== there.localChanged, true, 'exactly one side has to change');
+  const again = V.mergeVaults(vault(here.entries), vault(there.entries), Date.parse(T2));
+  assert.equal(again.localChanged || again.remoteChanged, false);
 });

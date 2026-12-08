@@ -114,7 +114,7 @@ try {
   console.log('\n# Matching');
   const listed = await rows();
   const fillable = listed.filter((r) => r.fill).map((r) => r.title);
-  check('logins for this site are offered for filling, best match first', JSON.stringify(fillable) === JSON.stringify(['Fixture site', 'Fixture site (second account)']), JSON.stringify(listed));
+  check('logins for this site are offered for filling', JSON.stringify(fillable) === JSON.stringify(['Fixture site', 'Fixture site (second account)']), JSON.stringify(listed));
   check('they are grouped under the site name', listed.filter((r) => r.fill).every((r) => r.group === 'For 127.0.0.1'));
   check('logins for other sites and other ports cannot be filled here', listed.filter((r) => !r.fill).map((r) => r.title).sort().join('|') === ['<img src=x onerror="window.__xss=1">', 'Other bank', 'Same host, other port'].sort().join('|'));
   check('markup in a login name is shown as text and never runs', (await popup.evaluate('window.__xss')) === undefined && (await popup.evaluate(`document.querySelectorAll('#groups img').length`)) === 0);

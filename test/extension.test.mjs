@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pageInfo, entryMatchesPage, splitEntries, searchEntries, usableEntries } from '../extension/match.js';
+import { pageInfo, entryMatchesPage, matchKind, splitEntries, searchEntries, usableEntries } from '../extension/match.js';
 import { SHARED_FILES } from '../scripts/sync-extension.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -11,11 +11,21 @@ const read = (file) => readFileSync(path.join(ROOT, file));
 const matches = (entryUrl, pageUrl) => entryMatchesPage(entryUrl, pageInfo(pageUrl));
 
 test('pageInfo only accepts web pages', () => {
-  assert.deepEqual(pageInfo('https://WWW.Example.com:8443/a?b#c'), { hostname: 'www.example.com', host: 'example.com', port: '8443', secure: true, local: false });
+  assert.deepEqual(pageInfo('https://WWW.Example.com:8443/a?b#c'), { origin: 'https://www.example.com:8443', hostname: 'www.example.com', host: 'example.com', port: '8443', secure: true, local: false });
   assert.equal(pageInfo('http://localhost:3000/').local, true);
   for (const url of ['', 'about:blank', 'chrome://extensions', 'file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'not a url']) {
     assert.equal(pageInfo(url), null, url);
   }
+});
+
+test('only the exact site is a plain match. A subdomain is flagged so the popup can ask first', () => {
+  const kind = (entryUrl, pageUrl) => matchKind(entryUrl, pageInfo(pageUrl));
+  assert.equal(kind('https://example.com/login', 'https://example.com/x'), 'exact');
+  assert.equal(kind('https://www.example.com/', 'https://example.com/'), 'exact');
+  assert.equal(kind('https://example.com/', 'https://login.example.com/'), 'subdomain');
+  assert.equal(kind('https://tumblr.com/login', 'https://attacker.tumblr.com/'), 'subdomain', 'user content subdomains are never an exact match');
+  assert.equal(kind('https://www.neocities.org/', 'https://evil.neocities.org/'), 'subdomain');
+  assert.equal(kind('https://example.com/', 'https://other.example/'), false);
 });
 
 test('a login matches its own site and subdomains of it', () => {
@@ -68,15 +78,16 @@ test('entries without a usable address match nothing', () => {
   assert.equal(entryMatchesPage('https://example.com/', null), false);
 });
 
-test('splitEntries lists exact matches first and everything else separately', () => {
+test('splitEntries separates exact matches, parent domain matches and the rest', () => {
   const entries = [
     { id: '1', title: 'Zed', username: '', url: 'https://example.com/' },
     { id: '2', title: 'Alpha', username: '', url: 'https://login.example.com/' },
     { id: '3', title: 'Other', username: '', url: 'https://other.example/' },
     { id: '4', title: 'No address', username: '', url: '' },
   ];
-  const { matches: found, others } = splitEntries(entries, pageInfo('https://login.example.com/x'));
-  assert.deepEqual(found.map((e) => e.id), ['2', '1']);
+  const { matches: found, parents, others } = splitEntries(entries, pageInfo('https://login.example.com/x'));
+  assert.deepEqual(found.map((e) => e.id), ['2']);
+  assert.deepEqual(parents.map((e) => e.id), ['1'], 'the parent domain login is kept apart');
   assert.deepEqual(others.map((e) => e.id), ['4', '3']);
 });
 

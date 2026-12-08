@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, symlinkSync, lstatSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createVaultServer, resolvePublicPath, defaultSyncFile } from '../server.mjs';
@@ -275,6 +275,44 @@ test('a damaged sync file is reported, and can be replaced', async () => {
   const fixed = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': read.headers.etag }), body: JSON.stringify(envelopeA) });
   assert.equal(fixed.status, 200);
   assert.equal((await request('/api/vault')).status, 200);
+});
+
+test('bytes that are not a vault are never copied to the backup file', async () => {
+  writeFileSync(syncFile, 'echo planted by someone else');
+  const read = await request('/api/vault');
+  const before = readFileSync(`${syncFile}.bak`, 'utf8');
+  const res = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': read.headers.etag }), body: JSON.stringify(envelopeA) });
+  assert.equal(res.status, 200);
+  assert.equal(readFileSync(`${syncFile}.bak`, 'utf8'), before, 'the backup still holds the last real vault');
+});
+
+test('symbolic links in the sync folder are never followed', { skip: process.platform === 'win32' }, async () => {
+  // Someone with access to a shared sync folder points the backup name at another file.
+  const victim = path.join(scratch, 'victim.txt');
+  writeFileSync(victim, 'do not touch');
+  rmSync(`${syncFile}.bak`, { force: true });
+  symlinkSync(victim, `${syncFile}.bak`);
+  const current = await request('/api/vault');
+  const ok = await request('/api/vault', { method: 'PUT', headers: writeHeaders({ 'If-Match': current.headers.etag }), body: JSON.stringify(envelopeB) });
+  assert.equal(ok.status, 200);
+  assert.equal(readFileSync(victim, 'utf8'), 'do not touch', 'the link target is untouched');
+  assert.equal(lstatSync(`${syncFile}.bak`).isSymbolicLink(), false, 'the link was replaced by a real backup file');
+
+  // The sync file itself is a link to some other JSON file.
+  const secret = path.join(scratch, 'secret.json');
+  writeFileSync(secret, '{"token":"s3cret"}');
+  unlinkSync(syncFile);
+  symlinkSync(secret, syncFile);
+  const read = await request('/api/vault');
+  assert.equal(read.status, 409);
+  assert.doesNotMatch(read.body, /s3cret/);
+  assert.equal(JSON.parse((await request('/api/info')).body).exists, false);
+  for (const headers of [writeHeaders({ 'If-None-Match': '*' }), writeHeaders({ 'If-Match': '"anything"' })]) {
+    assert.equal((await request('/api/vault', { method: 'PUT', headers, body: JSON.stringify(envelopeA) })).status, 409);
+  }
+  assert.equal(readFileSync(secret, 'utf8'), '{"token":"s3cret"}');
+  assert.equal(lstatSync(syncFile).isSymbolicLink(), true, 'the link is left for the user to sort out');
+  unlinkSync(syncFile);
 });
 
 test('oversized writes are refused', async () => {

@@ -92,7 +92,9 @@ const truthy = (value) => /^(1|true|yes|y)$/i.test(String(value ?? '').trim());
 /**
  * Turn CSV text into validated entry values (no ids or timestamps yet).
  * Throws an Error with a user facing message when the file cannot be understood.
- * @returns {{ entries: object[], skipped: number, total: number }}
+ * @returns {{ entries: object[], skipped: number, tooLong: number, total: number }}
+ *   tooLong: rows left out because the password or note exceeds the vault's limits. They
+ *   are never shortened, since a shortened password is a wrong password.
  */
 export function entriesFromCsv(text) {
   const rows = parseCsv(text);
@@ -105,15 +107,21 @@ export function entriesFromCsv(text) {
     throw new Error('That file does not look like a password export. It needs a header row with a password column and a name or url column.');
   }
 
-  const cell = (row, field, limit) => (map[field] === undefined ? '' : (row[map[field]] ?? '')).slice(0, limit);
+  const raw = (row, field) => (map[field] === undefined ? '' : (row[map[field]] ?? ''));
+  const cell = (row, field, limit) => raw(row, field).slice(0, limit);
   const entries = [];
   let skipped = 0;
+  let tooLong = 0;
 
   for (const row of rows.slice(1)) {
     // Bitwarden exports notes, cards and identities in the same file as logins.
     const type = cell(row, 'type', 40).trim().toLowerCase();
     if (type && type !== 'login') {
       skipped++;
+      continue;
+    }
+    if (raw(row, 'password').length > LIMITS.password || raw(row, 'notes').length > LIMITS.notes) {
+      tooLong++;
       continue;
     }
     const fields = {
@@ -140,7 +148,7 @@ export function entriesFromCsv(text) {
     }
     entries.push(value);
   }
-  return { entries, skipped, total: rows.length - 1 };
+  return { entries, skipped, tooLong, total: rows.length - 1 };
 }
 
 const fingerprint = (entry) => [hostOf(entry.url) || entry.title.toLowerCase(), entry.username, entry.password].join('\u0000');

@@ -21,7 +21,7 @@ The server only talks to this computer. Encryption and decryption happen in the 
 - A password generator with length and character options
 - Health checks for weak, reused and old passwords
 - Auto lock after inactivity, optional lock when the tab is hidden
-- Copied passwords are cleared from the clipboard after a set time
+- Copied passwords are cleared from the clipboard after a set time (browsers only allow this while the Pass Vault tab is in front, so if you are elsewhere it happens when you come back)
 - Encrypted backup files that you can export, import (merge) or restore from
 - Import from other password managers and browsers (CSV)
 - Optional sync between your devices through an encrypted file
@@ -59,15 +59,17 @@ How merging works:
 
 - For each login, the most recent change wins. A deletion counts as a change, so a login deleted on one device is removed on the others instead of coming back.
 - Logins added on two devices at the same time are both kept.
-- Settings (lock timer and so on) are per device and are not synced.
+- Settings (lock timer and so on) are per device and are not merged. A device that joins starts with the settings stored in the file.
 - The app checks the file when it is unlocked, shortly after every change, when its window gets focus, and every 20 seconds while it is open.
-- Merging relies on each device's clock. If a clock is badly wrong, the wrong edit of the same login can win.
+- Merging relies on each device's clock, within limits: a time more than 5 minutes in the future is treated as now, and an edit or deletion always counts as newer than the copy it replaces. A device whose clock is behind can still lose an edit to the same login made elsewhere. There is no edit history, so keep exported backups.
 
-Changing the master password on one device rewrites the sync file with the new key. The other devices then pause sync and show **Enter sync file password**. Enter the new master password there, and that device switches to it. Until you do, nothing on that device is overwritten.
+Changing the master password on one device rewrites the sync file with the new key. The other devices then pause sync and show **Enter sync file password**. Enter the new master password there, confirm the switch, and that device uses it from then on. Until you do, nothing on that device is overwritten. Only confirm a switch you expect: anyone who can write the sync file and knows a password you have used can create a file under that password.
 
 The vault remembers which keys it has replaced. If an old copy of the sync file turns up later, still encrypted with a previous master password, a device that already uses the new one will not go back: it asks for the previous password only to merge that file's changes, keeps its current key, and rewrites the file with it.
 
-If the sync file ever belongs to a different vault, the app does not merge or overwrite it by itself. You choose between entering that file's password (merge, and adopt its password) and **Overwrite sync file** (replace it with this browser's vault). The server keeps the previous version of the file as `vault.json.bak`.
+If the sync file ever belongs to a different vault, or is damaged or not a Pass Vault file at all, the app does not merge or overwrite it by itself. Sync pauses and you choose: enter that file's password (merge, and switch to its password), or **Overwrite sync file** (replace it with this browser's vault). The server keeps the previous version as `vault.json.bak`, but only if it was a Pass Vault file, and only one generation.
+
+The server never follows symbolic links for the sync file or its backup. If `vault.json` is a link, sync stops with an error instead of writing through it, so point `PASS_VAULT_SYNC_FILE` at the real location rather than linking. It also warns at start up when other accounts can write in the sync file's folder.
 
 Sync tools sometimes create conflict copies (for example `vault.sync-conflict-….json`). Pass Vault ignores them. Because every device merges before it writes, you can normally delete them.
 
@@ -109,12 +111,22 @@ Be realistic about the limits of any browser based vault:
 
 - **Malware on this computer**, including keyloggers and anything that can read browser memory or the browser profile while the vault is unlocked.
 - **Browser extensions** that are allowed to read page content. Use a browser profile without such extensions for the vault.
-- **Other user accounts on this computer** can reach the local server while it runs. They can fetch the encrypted sync file and, by forging the request headers, replace it. They cannot decrypt it, and the app never merges or adopts a file it cannot open with your key. The vault in your browser is not affected.
+- **Other user accounts on this computer, and other local programs.** The address `http://127.0.0.1:8787` belongs to whatever is listening on that port. While Pass Vault runs, another account can fetch the encrypted sync file and, by forging request headers, replace it; it cannot decrypt it, and the app never merges a file it cannot open with your key. Worse: if Pass Vault is *not* running and another program takes port 8787, a page it serves at that address is the same origin as your vault. It could read the encrypted vault from browser storage and show a fake unlock screen to capture your master password. On a computer shared with people you do not trust, or if you run other local servers, use a less common port (`PORT=...`) and only open the address after you have started Pass Vault yourself.
 - **A weak master password.** Someone who copies the browser profile, a backup file or the sync file can guess passwords offline. 600,000 PBKDF2 iterations slow this down but do not rescue a short or common password.
 - **A forgotten master password.** There is no recovery. Without it the data cannot be decrypted, by anyone.
 - **Memory hygiene.** JavaScript cannot reliably wipe strings from memory, so secrets may linger in the tab's memory until it is closed.
 
 Other notes: PBKDF2 is used because it is built into Web Crypto; a memory hard function such as Argon2id would resist GPU guessing better but needs a third party library. The strength meter is a heuristic and does not check passwords against breach lists.
+
+### Reviewed, and what is left
+
+The code has had one independent review (by a separate AI agent, not a professional audit). Its findings were fixed: the server no longer follows symbolic links in the sync folder, sync no longer trusts future timestamps, a damaged sync file is no longer overwritten without asking, switching to another master password through sync needs a confirmation and a full strength key, CSV rows with oversized passwords are reported instead of shortened, and the extension asks before filling a login on a subdomain of the site it was saved for. Known gaps that remain:
+
+- The loopback origin is not a security boundary on a shared machine (above).
+- Any device that knows the master password is trusted completely: what it writes to the sync file is merged without review, including deletions.
+- A sync file can be replaced with an older copy. Devices that already have the vault merge it harmlessly, but a device joining for the first time, and the browser extension, would accept it as current.
+- There is no edit history. A wrong merge can only be undone from an exported backup.
+- PBKDF2 is the only barrier against offline guessing once the sync file sits in a cloud folder. Use a long master password.
 
 ## Where your data lives, and backups
 

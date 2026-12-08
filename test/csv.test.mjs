@@ -80,10 +80,12 @@ test('skips rows without login details or without any name', () => {
   assert.equal(skipped, 2);
 });
 
-test('long values are cut to the vault limits instead of failing', () => {
-  const { entries } = entriesFromCsv(`name,url,username,password\n${'t'.repeat(500)},https://a.example,u,${'p'.repeat(5000)}\n`);
+test('a long name is shortened, but a password or note is never cut', () => {
+  const { entries } = entriesFromCsv(`name,url,username,password\n${'t'.repeat(500)},https://a.example,u,pw\n`);
   assert.equal(entries[0].title.length, 200);
-  assert.equal(entries[0].password.length, 1000);
+  const long = entriesFromCsv(`name,url,username,password,note\nA,https://a.example,u,${'p'.repeat(1001)},\nB,https://b.example,u,pw,${'n'.repeat(20001)}\nC,https://c.example,u,${'p'.repeat(1000)},\n`);
+  assert.equal(long.tooLong, 2, 'rows with an oversized password or note are reported, not truncated');
+  assert.deepEqual(long.entries.map((e) => e.title), ['C']);
 });
 
 test('refuses files that are not password exports', () => {
