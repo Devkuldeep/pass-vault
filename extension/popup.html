@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <title>Pass Vault</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <!-- Phosphor Icons, MIT -->
+  <svg class="sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-vault" viewBox="0 0 256 256"><path d="M216,40H40A16,16,0,0,0,24,56V192a16,16,0,0,0,16,16H56v16a8,8,0,0,0,16,0V208H184v16a8,8,0,0,0,16,0V208h16a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,152H40V56H216v64H199.32a48,48,0,1,0,0,16H216v56Zm-50.16-72a16,16,0,1,0,0,16H183a32,32,0,1,1,0-16Z"/></symbol>
+    <symbol id="i-lock-simple" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></symbol>
+    <symbol id="i-magnifying-glass" viewBox="0 0 256 256"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></symbol>
+    <symbol id="i-arrow-square-out" viewBox="0 0 256 256"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></symbol>
+  </svg>
+
+  <header class="bar">
+    <span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-vault"/></svg></span>
+    <div class="bar-text">
+      <span class="title-4">Pass Vault</span>
+      <span id="site" class="caption-5 muted"></span>
+    </div>
+    <button id="lock" type="button" class="icon-btn" aria-label="Lock" title="Lock" hidden><svg class="icon" aria-hidden="true"><use href="#i-lock-simple"/></svg></button>
+    <button id="open-app" type="button" class="icon-btn" aria-label="Open Pass Vault" title="Open Pass Vault"><svg class="icon" aria-hidden="true"><use href="#i-arrow-square-out"/></svg></button>
+  </header>
+
+  <main>
+    <section id="view-loading" class="view" aria-busy="true" aria-label="Loading">
+      <span class="skeleton skeleton-input"></span>
+      <span class="skeleton skeleton-row"></span>
+      <span class="skeleton skeleton-row"></span>
+    </section>
+
+    <section id="view-message" class="view message" hidden>
+      <span class="message-icon"><svg class="icon" aria-hidden="true"><use href="#i-warning"/></svg></span>
+      <h1 id="message-title" class="title-3"></h1>
+      <p id="message-body" class="body-6 muted"></p>
+      <button id="message-action" type="button" class="btn btn-primary button-sm">Try again</button>
+      <form id="port-form" class="port" novalidate hidden>
+        <label for="port" class="caption-4 muted">Pass Vault server port</label>
+        <div class="port-row">
+          <input id="port" class="input body-6 mono" type="text" inputmode="numeric" autocomplete="off" aria-describedby="port-error">
+          <button type="submit" class="btn btn-secondary button-sm">Save</button>
+        </div>
+        <p id="port-error" class="field-error caption-4" hidden></p>
+      </form>
+    </section>
+
+    <section id="view-unlock" class="view" hidden>
+      <form id="unlock-form" class="stack" novalidate autocomplete="off">
+        <div class="stack-xs">
+          <h1 class="title-2">Unlock your vault</h1>
+          <p class="body-6 muted">Enter your Pass Vault master password. It is used here and never stored.</p>
+        </div>
+        <div class="field">
+          <label for="password" class="title-4">Master password</label>
+          <input id="password" class="input body-3" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="password-error">
+          <p id="password-error" class="field-error caption-4" hidden></p>
+        </div>
+        <label class="check">
+          <input id="keep" type="checkbox">
+          <span class="body-6">Stay unlocked for 5 minutes</span>
+        </label>
+        <button id="unlock-submit" type="submit" class="btn btn-primary btn-block button-md">Unlock</button>
+      </form>
+    </section>
+
+    <section id="view-list" class="view" hidden>
+      <label class="search">
+        <svg class="icon icon-sm" aria-hidden="true"><use href="#i-magnifying-glass"/></svg>
+        <span class="sr-only">Search logins</span>
+        <input id="search" class="body-6" type="search" placeholder="Search logins" autocomplete="off" spellcheck="false">
+      </label>
+      <div id="groups" class="groups"></div>
+    </section>
+  </main>
+
+  <p id="status" class="status caption-1" role="status" hidden></p>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <title>Pass Vault options</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body class="options">
+  <main class="view">
+    <form id="port-form" class="stack" novalidate>
+      <div class="stack-xs">
+        <h1 class="title-2">Pass Vault options</h1>
+        <p class="body-6 muted">The extension reads your encrypted vault from the Pass Vault app on this computer. Change the port only if you start the app on a different one.</p>
+      </div>
+      <div class="field">
+        <label for="port" class="title-4">Pass Vault server port</label>
+        <div class="port-row">
+          <input id="port" class="input body-6 mono" type="text" inputmode="numeric" autocomplete="off" aria-describedby="port-error">
+          <button type="submit" class="btn btn-primary button-sm">Save</button>
+        </div>
+        <p id="port-error" class="field-error caption-4" hidden></p>
+      </div>
+      <p id="status" class="caption-1 saved" role="status" hidden></p>
+    </form>
+  </main>
+</body>
+</html>
